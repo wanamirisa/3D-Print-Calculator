@@ -1,4 +1,4 @@
-<!-- 3D Print Calculator - Version 1.7.1 -->
+<!-- 3D Print Calculator - Version 1.7.3 -->
 <!DOCTYPE html>
 <html lang="en" class="transition-colors duration-200">
 <head>
@@ -83,7 +83,7 @@
           </div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-bold tracking-tight text-slate-800">3D Print Calculator</h1>
-            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.7.1</span>
+            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.7.3</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-2 ml-1">
@@ -748,75 +748,42 @@
 
   <!-- Page Footer -->
   <footer class="max-w-7xl mx-auto mt-8 mb-4 text-center text-slate-400 text-xs px-4">
-    <p>3D Print Calculator v1.7.1 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
+    <p>3D Print Calculator v1.7.3 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
   </footer>
 
   <script>
-    // --- External GitHub JSON Endpoints ---
+    // --- External Cloud Config ---
     const EXTERNAL_PROFILES_URL = 'https://raw.githubusercontent.com/wanamirisa/3D-Print-Calculator/refs/heads/main/filaments.json';
     const EXTERNAL_TYPES_URL = 'https://raw.githubusercontent.com/wanamirisa/3D-Print-Calculator/refs/heads/main/filament_types.json';
 
-    // --- Theme Initialization (Light Mode Default) ---
-    function initTheme() {
-      const savedTheme = localStorage.getItem('3dCalcTheme');
-      if (savedTheme === 'dark') {
-        document.documentElement.classList.add('dark');
-      } else {
-        document.documentElement.classList.remove('dark');
-      }
-    }
-    initTheme();
-
-    function toggleDarkMode() {
-      const isDark = document.documentElement.classList.toggle('dark');
-      localStorage.setItem('3dCalcTheme', isDark ? 'dark' : 'light');
-    }
-
-    // --- General Helpers ---
-    const normalizeHex = (val) => {
-      if (!val) return null;
-      let clean = val.trim();
-      if (!clean.startsWith('#')) clean = '#' + clean;
-      if (/^#[0-9A-Fa-f]{6}$/.test(clean)) return clean.toUpperCase();
-      if (/^#[0-9A-Fa-f]{3}$/.test(clean)) {
-        return ('#' + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]).toUpperCase();
-      }
-      return null;
-    };
-
-    const formatInvoiceId = (rawVal) => {
-      const trimmed = (rawVal || '').trim();
-      if (!trimmed) return '#INV';
-      const withoutHash = trimmed.replace(/^#+/, '');
-      if (/^inv/i.test(withoutHash)) {
-        return '#' + withoutHash;
-      }
-      return '#INV' + (withoutHash.startsWith('-') ? withoutHash : '-' + withoutHash);
-    };
-
-    const formatCurrency = (val) => new Intl.NumberFormat('ms-MY', { style: 'currency', currency: 'MYR' }).format(val || 0);
-
-    const formatTime = (totalMins) => {
-      const totalSecs = Math.round(totalMins * 60);
-      const h = Math.floor(totalSecs / 3600);
-      const m = Math.floor((totalSecs % 3600) / 60);
-      const s = totalSecs % 60;
-      
-      const parts = [];
-      if (h > 0) parts.push(`${h}h`);
-      if (m > 0 || h > 0) parts.push(`${m}m`);
-      parts.push(`${s}s`);
-      return parts.join(' ') || '0s';
-    };
-
-    // --- Application State ---
-    let calcMode = 'simplified'; // Default: 'simplified'
-
-    let filamentTypes = [
+    const DEFAULT_FILAMENT_TYPES = [
       { id: 'pla', type: 'PLA', pricePerGram: 0.40 },
       { id: 'plaplus', type: 'PLA+', pricePerGram: 0.50 },
       { id: 'petg', type: 'PETG', pricePerGram: 0.60 }
     ];
+
+    const DEFAULT_DISCOUNT_TIERS = [
+      { id: 'tier1', min: 0, max: 100, percent: 0 },
+      { id: 'tier2', min: 100, max: 300, percent: 20 },
+      { id: 'tier3', min: 301, max: 400, percent: 25 },
+      { id: 'tier4', min: 401, max: '', percent: 30 }
+    ];
+
+    // --- Theme Initialization (Light Mode Default) ---
+    if (localStorage.getItem('3dCalcDarkMode') === 'true') {
+      document.documentElement.classList.add('dark');
+    }
+
+    function toggleDarkMode() {
+      const isDark = document.documentElement.classList.toggle('dark');
+      localStorage.setItem('3dCalcDarkMode', isDark ? 'true' : 'false');
+      lucide.createIcons();
+    }
+
+    // --- Application State ---
+    let calcMode = 'simplified';
+    let filamentTypes = [...DEFAULT_FILAMENT_TYPES];
+    let savedProfiles = [];
 
     let simplifiedTime = {
       hours: 0,
@@ -827,8 +794,6 @@
     let simplifiedItems = [
       { id: 'simp_' + Math.random().toString(36).substr(2, 6), typeId: 'pla', weight: 0 }
     ];
-
-    let savedProfiles = [];
 
     let plates = [
       {
@@ -853,140 +818,128 @@
       markup: 100
     };
 
-    const DEFAULT_DISCOUNT_TIERS = [
-      { id: 'tier1', min: 0, max: 100, percent: 0 },
-      { id: 'tier2', min: 100, max: 300, percent: 20 },
-      { id: 'tier3', min: 301, max: 400, percent: 25 },
-      { id: 'tier4', min: 401, max: 500, percent: 30 }
-    ];
-
     let discountTiers = JSON.parse(localStorage.getItem('3dCalcDiscountTiers')) || JSON.parse(JSON.stringify(DEFAULT_DISCOUNT_TIERS));
     let draftDiscountTiers = [];
-    let manualDiscountOverride = null; // null = auto tier-based, number = manual override %
+    let manualDiscountOverride = null;
 
     let appMetrics = {};
+
+    // --- Helpers ---
+    const formatCurrency = (val) => new Intl.NumberFormat('ms-MY', { style: 'currency', currency: 'MYR' }).format(val || 0);
+
+    const formatTime = (totalMins) => {
+      const totalSecs = Math.round((Number(totalMins) || 0) * 60);
+      const h = Math.floor(totalSecs / 3600);
+      const m = Math.floor((totalSecs % 3600) / 60);
+      const s = totalSecs % 60;
+      
+      const parts = [];
+      if (h > 0) parts.push(`${h}h`);
+      if (m > 0 || h > 0) parts.push(`${m}m`);
+      parts.push(`${s}s`);
+      return parts.join(' ') || '0s';
+    };
+
+    const normalizeHex = (val) => {
+      if (!val) return null;
+      let clean = val.trim();
+      if (!clean.startsWith('#')) clean = '#' + clean;
+      if (/^#[0-9A-Fa-f]{6}$/.test(clean)) return clean.toUpperCase();
+      if (/^#[0-9A-Fa-f]{3}$/.test(clean)) {
+        return ('#' + clean[1] + clean[1] + clean[2] + clean[2] + clean[3] + clean[3]).toUpperCase();
+      }
+      return null;
+    };
+
+    const formatInvoiceId = (raw) => {
+      const val = (raw || '').trim();
+      if (!val) return '#INV';
+      if (val.toUpperCase().startsWith('#INV')) return val;
+      if (val.toUpperCase().startsWith('INV')) return '#' + val;
+      return '#INV' + (val.startsWith('-') ? val : '-' + val);
+    };
 
     // --- Mode Switcher ---
     function setCalcMode(mode) {
       calcMode = mode;
       const btnSimp = document.getElementById('btn-mode-simplified');
       const btnAdv = document.getElementById('btn-mode-advanced');
-      const simpInputs = document.getElementById('simplified-inputs-wrapper');
-      const advInputs = document.getElementById('advanced-inputs-wrapper');
-      const simpBreakdown = document.getElementById('simplified-breakdown-rows');
-      const advBreakdown = document.getElementById('advanced-breakdown-rows');
-      const advProfit = document.getElementById('advanced-profit-rows');
-      const cardWeightWaste = document.getElementById('card-weight-waste');
-      const cardDuration = document.getElementById('card-duration-analysis');
+      const simpWrapper = document.getElementById('simplified-inputs-wrapper');
+      const advWrapper = document.getElementById('advanced-inputs-wrapper');
+      const simpRows = document.getElementById('simplified-breakdown-rows');
+      const advRows = document.getElementById('advanced-breakdown-rows');
+      const advProfitRows = document.getElementById('advanced-profit-rows');
+      const weightCard = document.getElementById('card-weight-waste');
+      const durationCard = document.getElementById('card-duration-analysis');
 
       if (mode === 'simplified') {
         btnSimp.className = 'px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-blue-600 text-white shadow-sm';
         btnAdv.className = 'px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-slate-600 hover:bg-slate-100';
-        simpInputs.classList.remove('hidden');
-        advInputs.classList.add('hidden');
-        simpBreakdown.classList.remove('hidden');
-        advBreakdown.classList.add('hidden');
-        advProfit.classList.add('hidden');
-        cardWeightWaste.classList.add('hidden');
-        cardDuration.classList.add('hidden');
+        simpWrapper.classList.remove('hidden');
+        advWrapper.classList.add('hidden');
+        simpRows.classList.remove('hidden');
+        advRows.classList.add('hidden');
+        advProfitRows.classList.add('hidden');
+        weightCard.classList.add('hidden');
+        durationCard.classList.add('hidden');
       } else {
         btnAdv.className = 'px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-blue-600 text-white shadow-sm';
         btnSimp.className = 'px-4 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-slate-600 hover:bg-slate-100';
-        simpInputs.classList.add('hidden');
-        advInputs.classList.remove('hidden');
-        simpBreakdown.classList.add('hidden');
-        advBreakdown.classList.remove('hidden');
-        advProfit.classList.remove('hidden');
-        cardWeightWaste.classList.remove('hidden');
-        cardDuration.classList.remove('hidden');
+        simpWrapper.classList.add('hidden');
+        advWrapper.classList.remove('hidden');
+        simpRows.classList.add('hidden');
+        advRows.classList.remove('hidden');
+        advProfitRows.classList.remove('hidden');
+        weightCard.classList.remove('hidden');
+        durationCard.classList.remove('hidden');
       }
+
+      updateMetrics();
+      lucide.createIcons();
+    }
+
+    // --- Simplified Mode Logic ---
+    function updateSimplifiedTime(field, value) {
+      simplifiedTime[field] = Math.max(0, Number(value) || 0);
       updateMetrics();
     }
 
-    // --- Cloud JSON Fetchers (Cache-Busted) ---
-    async function loadExternalTypes() {
-      const statusEl = document.getElementById('simplified-types-status');
-      if (statusEl) statusEl.innerText = 'Syncing filament types...';
-      try {
-        const res = await fetch(`${EXTERNAL_TYPES_URL}?t=${Date.now()}`);
-        if (!res.ok) throw new Error('Failed to load filament_types.json');
-        const data = await res.json();
-        if (Array.isArray(data) && data.length > 0) {
-          filamentTypes = data.map((item, idx) => ({
-            id: item.id || `type_${idx}`,
-            type: item.type || 'Unknown',
-            pricePerGram: Number(item.pricePerGram) || 0
-          }));
-          if (statusEl) statusEl.innerText = `Synced ${filamentTypes.length} filament types from GitHub.`;
-        } else {
-          if (statusEl) statusEl.innerText = 'Using default filament types.';
-        }
-      } catch (err) {
-        if (statusEl) statusEl.innerText = 'Using built-in default rates (PLA, PLA+, PETG).';
-      }
-      renderSimplifiedItems();
-      renderTypesList();
-      updateMetrics();
-    }
-
-    async function loadExternalProfiles() {
-      try {
-        const res = await fetch(`${EXTERNAL_PROFILES_URL}?t=${Date.now()}`);
-        if (!res.ok) throw new Error('Failed to load filaments.json');
-        const data = await res.json();
-        if (Array.isArray(data)) {
-          savedProfiles = data;
-          renderProfilesList();
-          renderPlates();
-        }
-      } catch (err) {
-        console.warn('Could not fetch external filament profiles:', err);
-      }
-    }
-
-    // --- Simplified Mode Multi-Material Handlers ---
     function renderSimplifiedItems() {
       const container = document.getElementById('simplified-items-container');
       if (!container) return;
 
       container.innerHTML = simplifiedItems.map((item, idx) => {
         const selectedType = filamentTypes.find(t => t.id === item.typeId) || filamentTypes[0];
-        if (selectedType && item.typeId !== selectedType.id) {
-          item.typeId = selectedType.id;
-        }
         const rate = selectedType ? Number(selectedType.pricePerGram) : 0;
-        const subtotal = (Number(item.weight) || 0) * rate;
+        const lineSubtotal = (Number(item.weight) || 0) * rate;
 
         return `
-          <div class="p-3.5 bg-slate-50 border border-slate-200 rounded-xl relative group">
-            <div class="flex flex-col sm:flex-row sm:items-center gap-3">
-              <div class="flex items-center gap-2.5 flex-1">
-                <span class="w-6 h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-xs flex items-center justify-center shrink-0">${idx + 1}</span>
-                <div class="flex-1">
-                  <label class="text-[10px] font-bold text-slate-400 uppercase block mb-1">Filament Type</label>
-                  <select onchange="updateSimplifiedItem('${item.id}', 'typeId', this.value)" class="w-full px-2.5 py-2 bg-white border border-slate-200 rounded-lg text-sm font-semibold text-slate-800 outline-none focus:border-blue-500 cursor-pointer">
-                    ${filamentTypes.map(t => `<option value="${t.id}" ${t.id === item.typeId ? 'selected' : ''}>${t.type} — RM ${Number(t.pricePerGram).toFixed(2)}/g</option>`).join('')}
-                  </select>
-                </div>
-              </div>
-
-              <div class="flex items-end gap-3 sm:w-56">
-                <div class="flex-1">
-                  <label class="text-[10px] font-bold text-blue-600 uppercase block mb-1">Weight (g)</label>
-                  <input type="number" min="0" step="0.1" value="${item.weight || ''}" placeholder="0" oninput="updateSimplifiedItem('${item.id}', 'weight', this.value)" class="w-full px-3 py-2 bg-blue-50 border border-blue-200 text-blue-900 rounded-lg text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500">
-                </div>
-                <div class="text-right min-w-[76px] pb-1.5">
-                  <span class="text-[10px] font-semibold text-slate-400 uppercase block">Subtotal</span>
-                  <span id="simp-subtotal-${item.id}" class="text-sm font-bold text-slate-800">${formatCurrency(subtotal)}</span>
-                </div>
+          <div class="p-3 bg-slate-50 border border-slate-200 rounded-xl flex flex-col sm:flex-row sm:items-center gap-3 relative group">
+            <div class="flex items-center gap-2.5 flex-1">
+              <span class="w-6 h-6 rounded-lg bg-blue-100 text-blue-700 font-black text-xs flex items-center justify-center shrink-0">${idx + 1}</span>
+              <div class="flex-1">
+                <label class="text-[10px] font-bold text-slate-400 uppercase block mb-0.5">Filament Type</label>
+                <select onchange="updateSimplifiedItem('${item.id}', 'typeId', this.value)" class="w-full px-2.5 py-1.5 bg-white border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-blue-500">
+                  ${filamentTypes.map(t => `<option value="${t.id}" ${t.id === item.typeId ? 'selected' : ''}>${t.type} — RM ${Number(t.pricePerGram).toFixed(2)}/g</option>`).join('')}
+                </select>
               </div>
             </div>
 
-            ${simplifiedItems.length > 1 ? `
-              <button onclick="removeSimplifiedItem('${item.id}')" class="absolute -top-2 -right-2 bg-red-100 text-red-600 p-1.5 rounded-full opacity-0 group-hover:opacity-100 transition-opacity shadow-sm hover:bg-red-200" title="Remove Material">
-                <i data-lucide="trash-2" class="w-3 h-3"></i>
-              </button>
-            ` : ''}
+            <div class="flex items-center gap-3 sm:w-56">
+              <div class="flex-1">
+                <label class="text-[10px] font-bold text-blue-600 uppercase block mb-0.5">Weight (g)</label>
+                <input type="number" min="0" step="0.1" value="${item.weight || ''}" placeholder="0" oninput="updateSimplifiedItem('${item.id}', 'weight', this.value)" class="w-full px-2.5 py-1.5 bg-blue-50 border border-blue-200 text-blue-900 rounded-lg text-xs font-bold outline-none focus:ring-2 focus:ring-blue-500">
+              </div>
+              <div class="text-right min-w-[76px]">
+                <span class="text-[10px] font-semibold text-slate-400 uppercase block">Subtotal</span>
+                <span class="text-xs font-black text-slate-800">${formatCurrency(lineSubtotal)}</span>
+              </div>
+              ${simplifiedItems.length > 1 ? `
+                <button onclick="removeSimplifiedItem('${item.id}')" class="text-slate-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition" title="Remove Material">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              ` : '<div class="w-7"></div>'}
+            </div>
           </div>
         `;
       }).join('');
@@ -1007,7 +960,7 @@
 
     function removeSimplifiedItem(id) {
       if (simplifiedItems.length <= 1) return;
-      simplifiedItems = simplifiedItems.filter(i => i.id !== id);
+      simplifiedItems = simplifiedItems.filter(item => item.id !== id);
       renderSimplifiedItems();
       updateMetrics();
     }
@@ -1016,11 +969,8 @@
       const item = simplifiedItems.find(i => i.id === id);
       if (!item) return;
       if (field === 'weight') {
-        item.weight = parseFloat(value) || 0;
-        const selectedType = filamentTypes.find(t => t.id === item.typeId) || filamentTypes[0];
-        const rate = selectedType ? Number(selectedType.pricePerGram) : 0;
-        const subEl = document.getElementById(`simp-subtotal-${item.id}`);
-        if (subEl) subEl.innerText = formatCurrency(item.weight * rate);
+        item.weight = Math.max(0, parseFloat(value) || 0);
+        renderSimplifiedItems();
       } else {
         item[field] = value;
         renderSimplifiedItems();
@@ -1028,9 +978,55 @@
       updateMetrics();
     }
 
-    function updateSimplifiedTime(field, value) {
-      simplifiedTime[field] = Math.max(0, parseInt(value, 10) || 0);
+    // --- Cloud JSON Loaders ---
+    async function loadExternalTypes() {
+      const statusEl = document.getElementById('simplified-types-status');
+      if (statusEl) statusEl.innerText = 'Syncing filament_types.json...';
+
+      try {
+        const res = await fetch(`${EXTERNAL_TYPES_URL}?t=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          filamentTypes = data.map((item, idx) => ({
+            id: item.id || `type_${idx}`,
+            type: item.type || item.name || `Type ${idx + 1}`,
+            pricePerGram: Number(item.pricePerGram ?? item.price ?? 0)
+          }));
+          if (statusEl) statusEl.innerText = `Synced ${filamentTypes.length} material rates from GitHub.`;
+        } else {
+          throw new Error('Empty types JSON');
+        }
+      } catch (err) {
+        filamentTypes = [...DEFAULT_FILAMENT_TYPES];
+        if (statusEl) statusEl.innerText = 'Using built-in material rates (PLA, PLA+, PETG).';
+      }
+
+      simplifiedItems.forEach(item => {
+        if (!filamentTypes.some(t => t.id === item.typeId) && filamentTypes[0]) {
+          item.typeId = filamentTypes[0].id;
+        }
+      });
+
+      renderSimplifiedItems();
+      renderTypesList();
       updateMetrics();
+    }
+
+    async function loadExternalProfiles() {
+      try {
+        const res = await fetch(`${EXTERNAL_PROFILES_URL}?t=${Date.now()}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          savedProfiles = data;
+        }
+      } catch (err) {
+        console.warn('Could not load filaments.json:', err);
+      }
+
+      renderProfilesList();
+      renderPlates();
     }
 
     // --- Discount Tier Helpers ---
@@ -1044,15 +1040,16 @@
 
       for (let i = 0; i < sorted.length; i++) {
         const tier = sorted[i];
+        const isLast = i === sorted.length - 1;
         const min = Number(tier.min) || 0;
-        const max = (tier.max === '' || tier.max === null || tier.max === undefined) ? Infinity : Number(tier.max);
+        const max = (isLast || tier.max === '' || tier.max === null || tier.max === undefined) ? Infinity : Number(tier.max);
         const prevMax = i > 0 ? (Number(sorted[i - 1].max) || 0) : -Infinity;
 
-        const matchesLower = (i === 0) ? (w >= min) : (w > prevMax);
+        const matchesLower = (i === 0) ? (w >= min) : (w > prevMax || w >= min);
         const matchesUpper = (w <= max);
 
         if (matchesLower && matchesUpper) {
-          const maxLabel = max === Infinity ? '+' : `–${max}g`;
+          const maxLabel = max === Infinity ? 'g+' : `–${max}g`;
           return {
             percent: Number(tier.percent) || 0,
             label: `${min}${maxLabel} Tier`
@@ -1060,20 +1057,15 @@
         }
       }
 
-      // If weight exceeds the highest defined tier max, apply the highest tier's discount
       const highest = sorted[sorted.length - 1];
-      if (w > (Number(highest.max) || 0)) {
-        return {
-          percent: Number(highest.percent) || 0,
-          label: `${highest.min}–${highest.max}g+ Tier`
-        };
-      }
-
-      return { percent: 0, label: '0% Tier' };
+      return {
+        percent: Number(highest.percent) || 0,
+        label: `${highest.min}g+ Tier`
+      };
     }
 
     function handleManualDiscountInput(val) {
-      if (val === '' || val === null) {
+      if (val === '') {
         manualDiscountOverride = 0;
       } else {
         manualDiscountOverride = Math.min(100, Math.max(0, parseFloat(val) || 0));
@@ -1088,6 +1080,9 @@
 
     function openDiscountTiersModal() {
       draftDiscountTiers = JSON.parse(JSON.stringify(discountTiers));
+      if (draftDiscountTiers.length > 0) {
+        draftDiscountTiers[draftDiscountTiers.length - 1].max = '';
+      }
       renderDiscountTiersEditor();
       document.getElementById('discount-tiers-modal-backdrop').classList.remove('hidden');
       lucide.createIcons();
@@ -1101,29 +1096,38 @@
       const container = document.getElementById('discount-tiers-editor-list');
       if (!container) return;
 
-      container.innerHTML = draftDiscountTiers.map((t, idx) => `
-        <div class="grid grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
-          <div class="col-span-4">
-            <input type="number" min="0" step="0.1" value="${t.min}" oninput="updateDraftTier(${idx}, 'min', this.value)" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold outline-none focus:border-blue-500">
-          </div>
-          <div class="col-span-4">
-            <input type="number" min="0" step="0.1" value="${t.max}" placeholder="∞" oninput="updateDraftTier(${idx}, 'max', this.value)" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold outline-none focus:border-blue-500">
-          </div>
-          <div class="col-span-3">
-            <div class="flex items-center bg-emerald-50 border border-emerald-200 rounded-lg overflow-hidden">
-              <input type="number" min="0" max="100" step="0.1" value="${t.percent}" oninput="updateDraftTier(${idx}, 'percent', this.value)" class="w-full px-2 py-1.5 bg-transparent text-sm font-bold text-emerald-900 outline-none">
-              <span class="pr-2 text-xs font-bold text-emerald-600">%</span>
+      container.innerHTML = draftDiscountTiers.map((t, idx) => {
+        const isLast = idx === draftDiscountTiers.length - 1;
+        return `
+          <div class="grid grid-cols-12 gap-2 items-center bg-white p-2.5 rounded-xl border border-slate-200 shadow-sm">
+            <div class="col-span-4">
+              <input type="number" min="0" step="0.1" value="${t.min}" oninput="updateDraftTier(${idx}, 'min', this.value)" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold outline-none focus:border-blue-500">
+            </div>
+            <div class="col-span-4">
+              ${isLast ? `
+                <div class="w-full px-2.5 py-1.5 bg-slate-100 border border-slate-200 rounded-lg text-xs font-bold text-slate-500 text-center select-none">
+                  ∞ (No Max)
+                </div>
+              ` : `
+                <input type="number" min="0" step="0.1" value="${t.max}" oninput="updateDraftTier(${idx}, 'max', this.value)" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold outline-none focus:border-blue-500">
+              `}
+            </div>
+            <div class="col-span-3">
+              <div class="flex items-center bg-emerald-50 border border-emerald-200 rounded-lg overflow-hidden">
+                <input type="number" min="0" max="100" step="0.1" value="${t.percent}" oninput="updateDraftTier(${idx}, 'percent', this.value)" class="w-full px-2 py-1.5 bg-transparent text-sm font-bold text-emerald-900 outline-none">
+                <span class="pr-2 text-xs font-bold text-emerald-600">%</span>
+              </div>
+            </div>
+            <div class="col-span-1 flex justify-center">
+              ${draftDiscountTiers.length > 1 ? `
+                <button onclick="removeDraftTier(${idx})" class="text-slate-400 hover:text-red-500 p-1 rounded transition" title="Remove Tier">
+                  <i data-lucide="trash-2" class="w-4 h-4"></i>
+                </button>
+              ` : ''}
             </div>
           </div>
-          <div class="col-span-1 flex justify-center">
-            ${draftDiscountTiers.length > 1 ? `
-              <button onclick="removeDraftTier(${idx})" class="text-slate-400 hover:text-red-500 p-1 rounded transition" title="Remove Tier">
-                <i data-lucide="trash-2" class="w-4 h-4"></i>
-              </button>
-            ` : ''}
-          </div>
-        </div>
-      `).join('');
+        `;
+      }).join('');
 
       lucide.createIcons();
     }
@@ -1139,14 +1143,16 @@
 
     function addDiscountTierRow() {
       const last = draftDiscountTiers[draftDiscountTiers.length - 1];
-      const nextMin = last && last.max !== '' ? (Number(last.max) + 1) : 0;
-      const nextMax = nextMin + 100;
+      if (last && (last.max === '' || last.max === null || last.max === undefined)) {
+        last.max = (Number(last.min) || 0) + 99;
+      }
+      const nextMin = last ? (Number(last.max) + 1) : 0;
       const nextPercent = last ? Math.min(100, (Number(last.percent) || 0) + 5) : 0;
 
       draftDiscountTiers.push({
         id: 'tier_' + Math.random().toString(36).substr(2, 6),
         min: nextMin,
-        max: nextMax,
+        max: '',
         percent: nextPercent
       });
       renderDiscountTiersEditor();
@@ -1155,6 +1161,7 @@
     function removeDraftTier(idx) {
       if (draftDiscountTiers.length <= 1) return;
       draftDiscountTiers.splice(idx, 1);
+      draftDiscountTiers[draftDiscountTiers.length - 1].max = '';
       renderDiscountTiersEditor();
     }
 
@@ -1164,7 +1171,11 @@
     }
 
     function saveDiscountTiers() {
-      discountTiers = [...draftDiscountTiers].sort((a, b) => Number(a.min) - Number(b.min));
+      const sorted = [...draftDiscountTiers].sort((a, b) => Number(a.min) - Number(b.min));
+      if (sorted.length > 0) {
+        sorted[sorted.length - 1].max = '';
+      }
+      discountTiers = sorted;
       localStorage.setItem('3dCalcDiscountTiers', JSON.stringify(discountTiers));
       manualDiscountOverride = null;
       closeDiscountTiersModal();
@@ -1910,7 +1921,6 @@
         }
       }
 
-      // Render Additional Hardware/Parts for both modes
       if (partsSection) {
         if (calcMode === 'simplified' && otherMaterials.length === 0) {
           partsSection.classList.add('hidden');

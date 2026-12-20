@@ -1,4 +1,4 @@
-<!-- 3D Print Calculator - Version 1.7.3 -->
+<!-- 3D Print Calculator - Version 1.7.4 -->
 <!DOCTYPE html>
 <html lang="en" class="transition-colors duration-200">
 <head>
@@ -83,7 +83,7 @@
           </div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-bold tracking-tight text-slate-800">3D Print Calculator</h1>
-            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.7.3</span>
+            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.7.4</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-2 ml-1">
@@ -748,7 +748,7 @@
 
   <!-- Page Footer -->
   <footer class="max-w-7xl mx-auto mt-8 mb-4 text-center text-slate-400 text-xs px-4">
-    <p>3D Print Calculator v1.7.3 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
+    <p>3D Print Calculator v1.7.4 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
   </footer>
 
   <script>
@@ -932,7 +932,7 @@
               </div>
               <div class="text-right min-w-[76px]">
                 <span class="text-[10px] font-semibold text-slate-400 uppercase block">Subtotal</span>
-                <span class="text-xs font-black text-slate-800">${formatCurrency(lineSubtotal)}</span>
+                <span id="simp-subtotal-${item.id}" class="text-xs font-black text-slate-800">${formatCurrency(lineSubtotal)}</span>
               </div>
               ${simplifiedItems.length > 1 ? `
                 <button onclick="removeSimplifiedItem('${item.id}')" class="text-slate-400 hover:text-red-500 p-1.5 rounded-lg hover:bg-red-50 transition" title="Remove Material">
@@ -970,11 +970,19 @@
       if (!item) return;
       if (field === 'weight') {
         item.weight = Math.max(0, parseFloat(value) || 0);
-        renderSimplifiedItems();
       } else {
         item[field] = value;
-        renderSimplifiedItems();
       }
+
+      // Update only this row's subtotal text so the input retains focus while typing
+      const selectedType = filamentTypes.find(t => t.id === item.typeId) || filamentTypes[0];
+      const rate = selectedType ? Number(selectedType.pricePerGram) : 0;
+      const lineSubtotal = (Number(item.weight) || 0) * rate;
+      const subtotalEl = document.getElementById(`simp-subtotal-${item.id}`);
+      if (subtotalEl) {
+        subtotalEl.innerText = formatCurrency(lineSubtotal);
+      }
+
       updateMetrics();
     }
 

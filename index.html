@@ -1,4 +1,4 @@
-<!-- 3D Print Calculator - Version 1.7.4 -->
+<!-- 3D Print Calculator - Version 1.8.1 -->
 <!DOCTYPE html>
 <html lang="en" class="transition-colors duration-200">
 <head>
@@ -83,7 +83,7 @@
           </div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-bold tracking-tight text-slate-800">3D Print Calculator</h1>
-            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.7.4</span>
+            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.8.1</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-2 ml-1">
@@ -352,6 +352,14 @@
                   </div>
                   <span class="text-sm font-bold text-emerald-400 min-w-[82px] text-right" id="metric-discount-amount">- RM 0.00</span>
                 </div>
+              </div>
+
+              <div class="flex justify-between items-center text-xs pt-2 border-t border-slate-700/80">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-slate-400 font-medium">Rounding Adjustment</span>
+                  <span class="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-slate-700/80 text-slate-300">1–5 → 0, 6–9 → 1</span>
+                </div>
+                <span class="font-semibold text-slate-400" id="metric-rounding-amount">RM 0.00</span>
               </div>
             </div>
             
@@ -679,6 +687,10 @@
                 <span>Volume Discount (<span id="invoice-discount-percent-display">0</span>%):</span>
                 <span id="invoice-discount-subtotal-display">- RM 0.00</span>
               </div>
+              <div id="invoice-rounding-row" class="hidden flex justify-between text-xs text-slate-500 font-medium">
+                <span>Rounding Adjustment (1–5 → 0, 6–9 → 1):</span>
+                <span id="invoice-rounding-display" class="font-semibold text-slate-700">RM 0.00</span>
+              </div>
               <div class="flex justify-between text-base font-black text-slate-900 border-t border-slate-200 pt-2">
                 <span>Total Invoice Price:</span>
                 <span id="invoice-grand-display">RM 0.00</span>
@@ -748,7 +760,7 @@
 
   <!-- Page Footer -->
   <footer class="max-w-7xl mx-auto mt-8 mb-4 text-center text-slate-400 text-xs px-4">
-    <p>3D Print Calculator v1.7.4 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
+    <p>3D Print Calculator v1.8.1 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
   </footer>
 
   <script>
@@ -857,6 +869,26 @@
       if (val.toUpperCase().startsWith('#INV')) return val;
       if (val.toUpperCase().startsWith('INV')) return '#' + val;
       return '#INV' + (val.startsWith('-') ? val : '-' + val);
+    };
+
+    const formatSignedCurrency = (val) => {
+      const num = Number(val) || 0;
+      if (num > 0) return `+ ${formatCurrency(num)}`;
+      if (num < 0) return `- ${formatCurrency(Math.abs(num))}`;
+      return formatCurrency(0);
+    };
+
+    // Custom 10-sen rounding: hundredths digit 1-5 rounds down to .x0, 6-9 rounds up to .(x+1)0
+    const applyFinalPriceRounding = (val) => {
+      const num = Math.max(0, Number(val) || 0);
+      const rawSen = Math.round(Number((num * 100).toFixed(6)));
+      const lastDigit = rawSen % 10;
+      const roundedSen = lastDigit <= 5 ? rawSen - lastDigit : rawSen + (10 - lastDigit);
+      return {
+        rawPrice: rawSen / 100,
+        roundedPrice: roundedSen / 100,
+        adjustment: (roundedSen - rawSen) / 100
+      };
     };
 
     // --- Mode Switcher ---
@@ -1218,22 +1250,27 @@
           totalWeight += weight;
           totalMaterialPrice += lineCost;
 
-          listHTML += `
-            <div class="flex justify-between items-center text-xs">
-              <span class="text-slate-300"><span class="text-slate-500 font-bold mr-1">${idx + 1}.</span> ${typeName} <span class="text-slate-400">(${Number(weight.toFixed(2))}g × RM${rate.toFixed(2)})</span></span>
-              <span class="font-semibold text-white">${formatCurrency(lineCost)}</span>
-            </div>
-          `;
+          if (weight > 0) {
+            listHTML += `
+              <div class="flex justify-between items-center text-xs text-slate-300">
+                <span class="truncate pr-2"><span class="text-slate-500 font-bold mr-1">${idx + 1}.</span>${typeName} (${Number(weight.toFixed(2))}g × RM ${rate.toFixed(2)})</span>
+                <span class="font-semibold text-slate-100 shrink-0">${formatCurrency(lineCost)}</span>
+              </div>
+            `;
+          }
         });
 
-        if (listContainer) listContainer.innerHTML = listHTML;
+        if (listContainer) {
+          listContainer.innerHTML = listHTML || '<div class="text-xs text-slate-500 italic">Enter material weight to see breakdown.</div>';
+        }
 
         const simpTotalMins = (Number(simplifiedTime.hours) * 60) + Number(simplifiedTime.minutes) + (Number(simplifiedTime.seconds) / 60);
         const preDiscountPrice = totalMaterialPrice + otherCost;
         const tierInfo = getTierDiscountForWeight(totalWeight);
         const activeDiscountPercent = manualDiscountOverride !== null ? manualDiscountOverride : tierInfo.percent;
         const discountAmount = preDiscountPrice * (activeDiscountPercent / 100);
-        const totalRetailPrice = Math.max(0, preDiscountPrice - discountAmount);
+        const roundingResult = applyFinalPriceRounding(preDiscountPrice - discountAmount);
+        const totalRetailPrice = roundingResult.roundedPrice;
 
         const firstType = filamentTypes.find(t => t.id === simplifiedItems[0]?.typeId) || filamentTypes[0];
         const effectiveRate = totalWeight > 0 ? (totalMaterialPrice / totalWeight) : (firstType ? Number(firstType.pricePerGram) : 0);
@@ -1249,6 +1286,14 @@
           } else {
             resetBtn.classList.add('hidden');
           }
+        }
+
+        const roundingEl = document.getElementById('metric-rounding-amount');
+        if (roundingEl) {
+          roundingEl.innerText = formatSignedCurrency(roundingResult.adjustment);
+          roundingEl.className = roundingResult.adjustment < 0
+            ? 'font-semibold text-emerald-400'
+            : (roundingResult.adjustment > 0 ? 'font-semibold text-amber-300' : 'font-semibold text-slate-400');
         }
 
         setInnerText('metric-discount-tier-badge', manualDiscountOverride !== null && manualDiscountOverride !== tierInfo.percent ? 'Custom Override' : tierInfo.label);
@@ -1273,6 +1318,8 @@
           preDiscountPrice: preDiscountPrice,
           discountPercent: activeDiscountPercent,
           discountAmount: discountAmount,
+          rawRecommendedPrice: roundingResult.rawPrice,
+          roundingAdjustment: roundingResult.adjustment,
           recommendedPrice: totalRetailPrice,
           retailRatePerGram: effectiveRate
         };
@@ -1336,14 +1383,15 @@
       const filamentTotalWithRisk = filamentCost + filamentRiskCost;
       const filamentMarkupCost = filamentTotalWithRisk * ((Number(bizSettings.markup) || 0) / 100);
       const retailFilamentTotalCost = filamentTotalWithRisk + filamentMarkupCost;
-      
+
       const retailRatePerGram = totalFilamentUsedWeight > 0 ? (retailFilamentTotalCost / totalFilamentUsedWeight) : 0;
       const preDiscountPrice = retailFilamentTotalCost + otherCost + postProcCost;
 
       const tierInfo = getTierDiscountForWeight(grandSlicerWeight);
       const activeDiscountPercent = manualDiscountOverride !== null ? manualDiscountOverride : tierInfo.percent;
       const discountAmount = preDiscountPrice * (activeDiscountPercent / 100);
-      const recommendedPrice = Math.max(0, preDiscountPrice - discountAmount);
+      const roundingResult = applyFinalPriceRounding(preDiscountPrice - discountAmount);
+      const recommendedPrice = roundingResult.roundedPrice;
 
       const discountInputEl = document.getElementById('final-discount-input');
       if (discountInputEl && document.activeElement !== discountInputEl) {
@@ -1356,6 +1404,14 @@
         } else {
           resetBtn.classList.add('hidden');
         }
+      }
+
+      const roundingEl = document.getElementById('metric-rounding-amount');
+      if (roundingEl) {
+        roundingEl.innerText = formatSignedCurrency(roundingResult.adjustment);
+        roundingEl.className = roundingResult.adjustment < 0
+          ? 'font-semibold text-emerald-400'
+          : (roundingResult.adjustment > 0 ? 'font-semibold text-amber-300' : 'font-semibold text-slate-400');
       }
 
       setInnerText('metric-discount-tier-badge', manualDiscountOverride !== null && manualDiscountOverride !== tierInfo.percent ? 'Custom Override' : tierInfo.label);
@@ -1372,6 +1428,8 @@
         preDiscountPrice,
         discountPercent: activeDiscountPercent,
         discountAmount,
+        rawRecommendedPrice: roundingResult.rawPrice,
+        roundingAdjustment: roundingResult.adjustment,
         recommendedPrice,
         retailRatePerGram
       };
@@ -1929,6 +1987,9 @@
         }
       }
 
+      if (filamentTable) filamentTable.innerHTML = filamentRowsHTML;
+      document.getElementById('invoice-retail-rate-display').innerText = formatCurrency(appMetrics.retailRatePerGram) + ' / g';
+
       if (partsSection) {
         if (calcMode === 'simplified' && otherMaterials.length === 0) {
           partsSection.classList.add('hidden');
@@ -1950,9 +2011,6 @@
         partsTable.appendChild(tr);
       });
 
-      filamentTable.innerHTML = filamentRowsHTML;
-
-      document.getElementById('invoice-retail-rate-display').innerText = formatCurrency(appMetrics.retailRatePerGram) + ' / g';
       document.getElementById('invoice-calc-weight').innerText = Number((appMetrics.grandSlicerWeight || 0).toFixed(2));
       document.getElementById('invoice-calc-rate').innerText = formatCurrency(appMetrics.retailRatePerGram);
       document.getElementById('invoice-filament-subtotal-display').innerText = formatCurrency(appMetrics.retailFilamentTotalCost);
@@ -1967,6 +2025,23 @@
           document.getElementById('invoice-discount-subtotal-display').innerText = '- ' + formatCurrency(appMetrics.discountAmount);
         } else {
           invDiscountRow.classList.add('hidden');
+        }
+      }
+
+      const invRoundingRow = document.getElementById('invoice-rounding-row');
+      if (invRoundingRow) {
+        const adj = Number(appMetrics.roundingAdjustment) || 0;
+        if (adj !== 0) {
+          invRoundingRow.classList.remove('hidden');
+          const invRoundingDisplay = document.getElementById('invoice-rounding-display');
+          if (invRoundingDisplay) {
+            invRoundingDisplay.innerText = formatSignedCurrency(adj);
+            invRoundingDisplay.className = adj < 0
+              ? 'font-semibold text-emerald-600'
+              : 'font-semibold text-slate-700';
+          }
+        } else {
+          invRoundingRow.classList.add('hidden');
         }
       }
 

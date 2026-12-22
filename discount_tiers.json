@@ -1,0 +1,26 @@
+[
+  {
+    "id": "tier1",
+    "min": 0,
+    "max": 200,
+    "percent": 0
+  },
+  {
+    "id": "tier2",
+    "min": 201,
+    "max": 300,
+    "percent": 20
+  },
+  {
+    "id": "tier3",
+    "min": 301,
+    "max": 400,
+    "percent": 25
+  },
+  {
+    "id": "tier4",
+    "min": 401,
+    "max": null,
+    "percent": 30
+  }
+]

@@ -143,7 +143,7 @@
                 </div>
                 <div>
                   <h2 class="text-lg font-bold text-slate-800">Quick Quote (Simplified Mode)</h2>
-                  <p class="text-xs text-slate-500">Enter your print time, materials, and weights for an instant quote.</p>
+                  <p class="text-xs text-slate-500">Enter your materials and weights for an instant quote.</p>
                 </div>
               </div>
               <div class="flex flex-wrap items-center gap-2">
@@ -153,27 +153,6 @@
                 <button onclick="loadExternalTypes()" class="text-xs bg-slate-50 text-slate-600 border border-slate-200 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition flex items-center gap-1 font-semibold" title="Sync Filament Types JSON">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Types
                 </button>
-              </div>
-            </div>
-
-            <!-- Print Time Inputs for Simplified Mode -->
-            <div class="mb-5 pb-4 border-b border-slate-100">
-              <label class="text-xs font-semibold text-slate-600 flex items-center gap-1.5 mb-2.5">
-                <i data-lucide="clock" class="w-3.5 h-3.5 text-indigo-500"></i> Print Time
-              </label>
-              <div class="grid grid-cols-3 gap-3">
-                <div>
-                  <label class="text-[10px] font-bold text-slate-400 uppercase">Hours</label>
-                  <input type="number" id="simpHours" min="0" value="0" oninput="updateSimplifiedTime('hours', this.value)" class="w-full mt-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none">
-                </div>
-                <div>
-                  <label class="text-[10px] font-bold text-slate-400 uppercase">Minutes</label>
-                  <input type="number" id="simpMinutes" min="0" max="59" value="0" oninput="updateSimplifiedTime('minutes', this.value)" class="w-full mt-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none">
-                </div>
-                <div>
-                  <label class="text-[10px] font-bold text-slate-400 uppercase">Seconds</label>
-                  <input type="number" id="simpSeconds" min="0" max="59" value="0" oninput="updateSimplifiedTime('seconds', this.value)" class="w-full mt-1 p-2 bg-slate-50 border border-slate-200 rounded-lg text-sm font-semibold focus:ring-2 focus:ring-blue-500 outline-none">
-                </div>
               </div>
             </div>
 
@@ -276,10 +255,6 @@
               <div class="flex justify-between items-center">
                 <span class="text-slate-400">Total Weight</span>
                 <span class="font-medium" id="metric-simp-weight">0 g</span>
-              </div>
-              <div class="flex justify-between items-center">
-                <span class="text-slate-400">Print Time</span>
-                <span class="font-medium text-slate-200" id="metric-simp-time">0s</span>
               </div>
               <div class="flex justify-between items-center">
                 <span class="text-slate-400">Filament Subtotal</span>
@@ -828,7 +803,7 @@
           </div>
 
           <div id="invoice-stats-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8 bg-slate-50 p-4 rounded-xl border border-slate-100">
-            <div>
+            <div id="invoice-time-box">
               <span class="text-xs font-medium text-slate-500">Machine Print Time</span>
               <p class="text-sm font-bold text-slate-800" id="invoice-time-display">0h 0m 0s</p>
             </div>
@@ -950,12 +925,6 @@
     let calcMode = 'simplified';
     let filamentTypes = [...DEFAULT_FILAMENT_TYPES];
     let savedProfiles = [];
-
-    let simplifiedTime = {
-      hours: 0,
-      minutes: 0,
-      seconds: 0
-    };
 
     let simplifiedItems = [
       { id: 'simp_' + Math.random().toString(36).substr(2, 6), typeId: 'pla', weight: 0 }
@@ -1085,11 +1054,6 @@
     }
 
     // --- Simplified Mode Logic ---
-    function updateSimplifiedTime(field, value) {
-      simplifiedTime[field] = Math.max(0, Number(value) || 0);
-      updateMetrics();
-    }
-
     function renderSimplifiedItems() {
       const container = document.getElementById('simplified-items-container');
       if (!container) return;
@@ -1418,7 +1382,6 @@
           listContainer.innerHTML = listHTML || '<div class="text-xs text-slate-500 italic">Enter material weight to see breakdown.</div>';
         }
 
-        const simpTotalMins = (Number(simplifiedTime.hours) * 60) + Number(simplifiedTime.minutes) + (Number(simplifiedTime.seconds) / 60);
         const preDiscountPrice = totalMaterialPrice + otherCost;
         const tierInfo = getTierDiscountForWeight(totalWeight);
         const activeDiscountPercent = manualDiscountOverride !== null ? manualDiscountOverride : tierInfo.percent;
@@ -1455,7 +1418,6 @@
         setInnerText('metric-discount-amount', `- ${formatCurrency(discountAmount)}`);
 
         setInnerText('metric-simp-weight', `${Number(totalWeight.toFixed(2))} g`);
-        setInnerText('metric-simp-time', formatTime(simpTotalMins));
         setInnerText('metric-simp-material-cost', formatCurrency(totalMaterialPrice));
         setInnerText('metric-simp-other-cost', formatCurrency(otherCost));
         setInnerText('metric-recommended-price', formatCurrency(totalRetailPrice));
@@ -1464,7 +1426,7 @@
 
         appMetrics = {
           mode: 'simplified',
-          totalBaseTimeMins: simpTotalMins,
+          totalBaseTimeMins: 0,
           grandSlicerWeight: totalWeight,
           postProcCost: 0,
           retailFilamentTotalCost: totalMaterialPrice,
@@ -2074,23 +2036,29 @@
 
       const statsGrid = document.getElementById('invoice-stats-grid');
       const postProcBox = document.getElementById('invoice-postproc-box');
+      const timeBox = document.getElementById('invoice-time-box');
       const laborRow = document.getElementById('invoice-labor-row');
 
       document.getElementById('invoice-time-display').innerText = formatTime(appMetrics.totalBaseTimeMins);
       document.getElementById('invoice-weight-display').innerText = Number((appMetrics.grandSlicerWeight || 0).toFixed(2)) + ' g';
 
       if (calcMode === 'simplified') {
+        if (timeBox) timeBox.classList.add('hidden');
         if (postProcBox) postProcBox.classList.add('hidden');
         if (laborRow) laborRow.classList.add('hidden');
         if (statsGrid) {
           statsGrid.classList.remove('sm:grid-cols-4');
-          statsGrid.classList.add('sm:grid-cols-3');
+          statsGrid.classList.remove('sm:grid-cols-3');
+          statsGrid.classList.remove('sm:grid-cols-2');
+          statsGrid.classList.add('sm:grid-cols-2');
         }
       } else {
+        if (timeBox) timeBox.classList.remove('hidden');
         if (postProcBox) postProcBox.classList.remove('hidden');
         if (laborRow) laborRow.classList.remove('hidden');
         if (statsGrid) {
           statsGrid.classList.remove('sm:grid-cols-3');
+          statsGrid.classList.remove('sm:grid-cols-2');
           statsGrid.classList.add('sm:grid-cols-4');
         }
         document.getElementById('invoice-postproc-display').innerText = bizSettings.postProcMins + 'm';

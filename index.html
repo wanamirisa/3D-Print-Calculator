@@ -1,4 +1,4 @@
-<!-- 3D Print Calculator - Version 1.8.1 -->
+<!-- 3D Print Calculator - Version 1.9.6 -->
 <!DOCTYPE html>
 <html lang="en" class="transition-colors duration-200">
 <head>
@@ -16,6 +16,10 @@
   
   <!-- Lucide Icons -->
   <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- JSZip (for .3mf file extraction) & Three.js (for interactive 3D preview) -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 
   <!-- Custom print & dark mode overriding CSS -->
   <style>
@@ -38,6 +42,10 @@
     html.dark .text-rose-900, html.dark .text-rose-800, html.dark .text-rose-500 { color: #fda4af !important; }
     html.dark .bg-amber-50 { background-color: #451a03 !important; border-color: #b45309 !important; }
     html.dark .text-amber-900, html.dark .text-amber-600 { color: #fcd34d !important; }
+    html.dark .bg-teal-50, html.dark .bg-teal-100 { background-color: #134e4a !important; border-color: #0f766e !important; color: #99f6e4 !important; }
+    html.dark .text-teal-700, html.dark .text-teal-600, html.dark .text-teal-800 { color: #5eead4 !important; }
+    html.dark .bg-purple-50, html.dark .bg-purple-100 { background-color: #3b0764 !important; border-color: #6b21a8 !important; color: #e9d5ff !important; }
+    html.dark .text-purple-700, html.dark .text-purple-600 { color: #d8b4fe !important; }
     
     html.dark .border-slate-200 { border-color: #334155 !important; }
     html.dark .border-slate-300 { border-color: #475569 !important; }
@@ -45,7 +53,7 @@
 
     @media print {
       /* Hide all interactive elements */
-      #calculator-app, #invoice-modal-backdrop, #profiles-modal-backdrop, #settings-modal-backdrop, #discount-tiers-modal-backdrop, .modal-control-buttons, footer {
+      #calculator-app, #invoice-modal-backdrop, #profiles-modal-backdrop, #settings-modal-backdrop, #discount-tiers-modal-backdrop, #model3d-modal-backdrop, .modal-control-buttons, footer {
         display: none !important;
       }
       /* Clean white background and show only printable invoice */
@@ -83,7 +91,7 @@
           </div>
           <div class="flex items-center gap-2">
             <h1 class="text-2xl font-bold tracking-tight text-slate-800">3D Print Calculator</h1>
-            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.8.1</span>
+            <span class="bg-blue-100 text-blue-700 text-[10px] font-bold px-2 py-0.5 rounded-md uppercase tracking-wider shadow-sm border border-blue-200">v1.9.6</span>
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2 mt-2 ml-1">
@@ -135,10 +143,13 @@
                 </div>
                 <div>
                   <h2 class="text-lg font-bold text-slate-800">Quick Quote (Simplified Mode)</h2>
-                  <p class="text-xs text-slate-500">Enter print time, then add one or more filament types and weights.</p>
+                  <p class="text-xs text-slate-500">Enter your print time, materials, and weights for an instant quote.</p>
                 </div>
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openModel3DModal('simplified')" class="text-xs bg-teal-50 text-teal-700 border border-teal-200 px-3 py-1.5 rounded-lg hover:bg-teal-100 transition flex items-center gap-1.5 font-bold shadow-sm" title="Upload STL, OBJ, or 3MF file to estimate weight">
+                  <i data-lucide="box" class="w-3.5 h-3.5"></i> Upload 3D File
+                </button>
                 <button onclick="loadExternalTypes()" class="text-xs bg-slate-50 text-slate-600 border border-slate-200 px-2.5 py-1.5 rounded-lg hover:bg-slate-100 transition flex items-center gap-1 font-semibold" title="Sync Filament Types JSON">
                   <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Sync Types
                 </button>
@@ -540,40 +551,247 @@
     </div>
   </div>
 
+  <!-- 3D FILE UPLOAD & WEIGHT ESTIMATOR MODAL -->
+  <div id="model3d-modal-backdrop" class="fixed inset-0 bg-slate-900/60 hidden z-50 overflow-y-auto p-3 sm:p-6 backdrop-blur-sm flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-4xl overflow-hidden flex flex-col max-h-[92vh]">
+      <!-- Modal Header -->
+      <div class="bg-slate-100 p-4 border-b border-slate-200 flex justify-between items-center shrink-0">
+        <div class="flex gap-2.5 items-center">
+          <div class="p-1.5 bg-teal-50 text-teal-700 rounded-lg border border-teal-200">
+            <i data-lucide="box" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <span class="font-bold text-slate-800 text-base sm:text-lg leading-tight block">3D File Weight Estimator</span>
+            <span class="text-[11px] text-slate-500">Upload .STL, .OBJ, or .3MF to calculate volume &amp; filament weight locally in your browser.</span>
+          </div>
+        </div>
+        <button onclick="closeModel3DModal()" class="text-slate-400 hover:text-slate-700 p-1.5 bg-slate-200 hover:bg-slate-300 rounded-lg transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <!-- Modal Body -->
+      <div class="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-50/50 space-y-5">
+        <!-- Upload / Drag & Drop Zone -->
+        <input type="file" id="model3d-file-input" accept=".stl,.obj,.3mf" class="hidden" onchange="handleModel3DInput(event)">
+        <div
+          id="model3d-dropzone"
+          onclick="document.getElementById('model3d-file-input').click()"
+          ondragover="handleModel3DDragOver(event)"
+          ondragleave="handleModel3DDragLeave(event)"
+          ondrop="handleModel3DDrop(event)"
+          class="border-2 border-dashed border-slate-300 hover:border-teal-500 bg-white rounded-2xl p-5 text-center cursor-pointer transition flex flex-col items-center justify-center gap-2 shadow-sm"
+        >
+          <div class="w-10 h-10 rounded-xl bg-teal-50 text-teal-600 flex items-center justify-center border border-teal-100">
+            <i data-lucide="upload-cloud" class="w-5 h-5"></i>
+          </div>
+          <div>
+            <p class="text-sm font-bold text-slate-700">Click to browse or drag &amp; drop a 3D file</p>
+            <p class="text-[11px] text-slate-400 mt-0.5">Supports Binary/ASCII <strong>.STL</strong>, Wavefront <strong>.OBJ</strong>, and <strong>.3MF</strong> (processed privately on your device)</p>
+          </div>
+        </div>
+
+        <!-- Status / Error Message Box -->
+        <div id="model3d-status-box" class="hidden p-3 rounded-xl text-xs font-semibold border"></div>
+
+        <!-- Estimator Workspace (Hidden until a file is loaded) -->
+        <div id="model3d-workspace" class="hidden grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <!-- Left Column: 3D Preview + Geometry Stats -->
+          <div class="lg:col-span-6 space-y-3">
+            <div class="relative w-full h-64 sm:h-72 bg-slate-900 rounded-2xl overflow-hidden border border-slate-300 shadow-inner">
+              <div id="model3d-preview-container" class="w-full h-full touch-none cursor-grab active:cursor-grabbing"></div>
+              <div id="model3d-preview-fallback" class="hidden absolute inset-0 flex flex-col items-center justify-center text-slate-400 text-xs p-4 text-center">
+                <i data-lucide="box" class="w-8 h-8 mb-2 opacity-50"></i>
+                <span>3D preview unavailable offline, but volume &amp; weight calculations are active.</span>
+              </div>
+              <div class="absolute bottom-2 left-2 right-2 flex items-center justify-between pointer-events-none">
+                <span class="text-[10px] font-medium text-slate-200 bg-slate-900/75 px-2 py-1 rounded-md backdrop-blur-sm">Drag to rotate • Scroll to zoom</span>
+                <button type="button" onclick="resetModel3DCamera()" class="pointer-events-auto text-[10px] font-bold text-slate-200 bg-slate-900/75 hover:bg-slate-800 px-2 py-1 rounded-md border border-slate-700 transition">Reset View</button>
+              </div>
+            </div>
+
+            <!-- Mesh Metadata Grid -->
+            <div class="bg-white rounded-xl border border-slate-200 p-3.5 shadow-sm space-y-2.5">
+              <div class="flex items-center justify-between gap-2 border-b border-slate-100 pb-2">
+                <span id="model3d-stat-filename" class="text-xs font-bold text-slate-800 truncate">-</span>
+                <span id="model3d-stat-format" class="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200 shrink-0">-</span>
+              </div>
+              <div class="grid grid-cols-2 gap-2 text-xs">
+                <div class="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                  <span class="text-[10px] font-semibold text-slate-400 uppercase block">Dimensions (X×Y×Z)</span>
+                  <span id="model3d-stat-dims" class="font-bold text-slate-700">-</span>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                  <span class="text-[10px] font-semibold text-slate-400 uppercase block">Mesh Volume</span>
+                  <span id="model3d-stat-volume" class="font-bold text-slate-700">-</span>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                  <span class="text-[10px] font-semibold text-slate-400 uppercase block">Surface Area</span>
+                  <span id="model3d-stat-area" class="font-bold text-slate-700">-</span>
+                </div>
+                <div class="bg-slate-50 p-2 rounded-lg border border-slate-100">
+                  <span class="text-[10px] font-semibold text-slate-400 uppercase block">Triangles</span>
+                  <span id="model3d-stat-tris" class="font-bold text-slate-700">-</span>
+                </div>
+              </div>
+              <div id="model3d-scale-warning" class="hidden text-[11px] bg-amber-50 text-amber-900 border border-amber-200 rounded-lg p-2 flex items-start gap-1.5">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0 mt-0.5 text-amber-600"></i>
+                <span>This model looks very small (&lt; 2 mm). Try switching <strong>Units</strong> to <strong>cm</strong> or <strong>inches</strong> if needed.</span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Right Column: Material / Print Settings & Weight Result -->
+          <div class="lg:col-span-6 space-y-4">
+            <div class="bg-white rounded-xl border border-slate-200 p-4 shadow-sm space-y-3.5">
+              <!-- Material Preset (Density managed internally per preset) -->
+              <div>
+                <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Material Preset</label>
+                <select id="model3d-material-preset" onchange="onModel3DMaterialChange()" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold text-slate-700 outline-none focus:border-teal-500">
+                  <option value="PLA" data-density="1.24">PLA</option>
+                  <option value="PETG" data-density="1.27">PETG</option>
+                </select>
+              </div>
+
+              <!-- Units, Scale, Qty -->
+              <div class="grid grid-cols-3 gap-2.5">
+                <div>
+                  <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">File Units</label>
+                  <select id="model3d-unit" onchange="recalcModel3DWeight()" class="w-full px-2 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-semibold outline-none focus:border-teal-500">
+                    <option value="mm" selected>mm</option>
+                    <option value="cm">cm</option>
+                    <option value="inch">inch</option>
+                    <option value="m">m</option>
+                  </select>
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Scale (%)</label>
+                  <input type="number" id="model3d-scale" min="1" max="10000" step="1" value="100" oninput="recalcModel3DWeight()" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold outline-none focus:border-teal-500">
+                </div>
+                <div>
+                  <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Quantity</label>
+                  <input type="number" id="model3d-qty" min="1" max="9999" step="1" value="1" oninput="recalcModel3DWeight()" class="w-full px-2.5 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold outline-none focus:border-teal-500">
+                </div>
+              </div>
+
+              <!-- FDM Shell & Infill Controls -->
+              <div id="model3d-fdm-options" class="space-y-3 pt-2 border-t border-slate-100">
+                <div class="flex items-center justify-between">
+                  <label class="text-[10px] font-bold text-slate-500 uppercase">FDM Print Settings (Walls + Infill)</label>
+                  <span class="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-50 text-teal-700 border border-teal-200">FDM Only</span>
+                </div>
+                <div>
+                  <div class="flex justify-between items-center mb-1">
+                    <label class="text-[10px] font-bold text-slate-500 uppercase">Infill Density</label>
+                    <span id="model3d-infill-label" class="text-xs font-black text-teal-600">15%</span>
+                  </div>
+                  <input type="range" id="model3d-infill" min="0" max="100" step="1" value="15" oninput="recalcModel3DWeight()" class="w-full accent-teal-600 cursor-pointer">
+                </div>
+                <div class="grid grid-cols-2 gap-3">
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Wall Loops (0.4mm nozzle)</label>
+                    <input type="number" id="model3d-walls" min="1" max="15" step="1" value="2" oninput="recalcModel3DWeight()" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold outline-none focus:border-teal-500">
+                  </div>
+                  <div>
+                    <label class="text-[10px] font-bold text-slate-500 uppercase block mb-1">Support / Purge Buffer (%)</label>
+                    <input type="number" id="model3d-support-buffer" min="0" max="200" step="1" value="0" oninput="recalcModel3DWeight()" class="w-full px-2.5 py-1.5 bg-slate-50 border border-slate-200 rounded-lg text-xs font-bold outline-none focus:border-teal-500">
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Weight Output Card -->
+            <div class="bg-slate-800 text-white rounded-xl p-4 shadow-md border border-slate-700 space-y-2.5">
+              <div class="flex items-end justify-between gap-3">
+                <div>
+                  <span class="text-[10px] font-bold text-teal-300 uppercase tracking-wider block">Estimated Total Weight <span id="model3d-result-qty-label">(×1)</span></span>
+                  <span id="model3d-result-total-weight" class="text-3xl font-black text-white">0.00 g</span>
+                </div>
+                <div class="text-right">
+                  <span class="text-[10px] text-slate-400 block">Per Unit: <strong id="model3d-result-unit-weight" class="text-slate-200">0.00 g</strong></span>
+                  <span class="text-[10px] text-teal-300 font-semibold block">FDM Estimate</span>
+                </div>
+              </div>
+              <div class="bg-amber-950/60 border border-amber-500/40 rounded-lg p-2.5 flex items-start gap-2">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5"></i>
+                <p class="text-[11px] text-amber-100 leading-snug">
+                  <strong>Disclaimer:</strong> Estimation weight only — does <strong>not</strong> include multi-color printing. Final weight is calculated in the slicer.
+                </p>
+              </div>
+            </div>
+
+            <!-- Apply Weight Action -->
+            <button type="button" onclick="applyModel3DWeight()" class="w-full bg-teal-600 hover:bg-teal-500 text-white font-bold py-3 px-4 rounded-xl flex items-center justify-center gap-2 text-sm shadow-sm transition">
+              <i data-lucide="check-circle" class="w-4 h-4"></i> Apply Weight to Pricing
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- EDIT DISCOUNT TIERS MODAL -->
+  <div id="discount-tiers-modal-backdrop" class="fixed inset-0 bg-slate-900/60 hidden z-50 overflow-y-auto p-4 md:p-6 backdrop-blur-sm flex items-center justify-center">
+    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
+      <div class="bg-slate-100 p-4 border-b border-slate-200 flex justify-between items-center">
+        <div class="flex gap-2 items-center">
+          <i data-lucide="tag" class="text-emerald-600 w-5 h-5"></i>
+          <span class="font-bold text-slate-800 text-lg">Edit Volume Discount Tiers</span>
+        </div>
+        <button onclick="closeDiscountTiersModal()" class="text-slate-400 hover:text-slate-700 p-1 bg-slate-200 hover:bg-slate-300 rounded transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <div class="p-6 bg-slate-50/50 overflow-y-auto space-y-4">
+        <p class="text-xs text-slate-500">Define weight-based discount brackets. The final tier has no maximum limit and applies to all higher weights.</p>
+        <div class="grid grid-cols-12 gap-2 px-2.5 text-[10px] font-bold text-slate-500 uppercase">
+          <div class="col-span-4">Min Weight (g)</div>
+          <div class="col-span-4">Max Weight (g)</div>
+          <div class="col-span-3">Discount (%)</div>
+          <div class="col-span-1"></div>
+        </div>
+        <div id="discount-tiers-editor-list" class="space-y-2">
+          <!-- Tier rows injected via JS -->
+        </div>
+        <div class="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-slate-200">
+          <div class="flex items-center gap-2">
+            <button onclick="addDiscountTierRow()" class="text-xs font-bold text-blue-600 bg-blue-50 border border-blue-200 px-3 py-2 rounded-lg hover:bg-blue-100 transition flex items-center gap-1">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Tier
+            </button>
+            <button onclick="resetDefaultDiscountTiers()" class="text-xs font-semibold text-slate-600 bg-slate-100 border border-slate-200 px-3 py-2 rounded-lg hover:bg-slate-200 transition">
+              Reset Defaults
+            </button>
+          </div>
+          <button onclick="saveDiscountTiers()" class="text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 px-4 py-2 rounded-lg transition shadow-sm flex items-center gap-1.5">
+            <i data-lucide="save" class="w-3.5 h-3.5"></i> Save Tiers
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <!-- PDF INVOICE MODAL BACKDROP (Interactive preview) -->
   <div id="invoice-modal-backdrop" class="fixed inset-0 bg-slate-900/60 hidden z-50 overflow-y-auto p-4 md:p-6 backdrop-blur-sm">
     <div class="bg-white rounded-2xl shadow-2xl max-w-4xl mx-auto overflow-hidden">
-      
-      <!-- Control Panel (Hides on standard print window) -->
       <div class="bg-slate-100 p-4 border-b border-slate-200 flex flex-wrap gap-4 items-center justify-between modal-control-buttons">
         <div class="flex gap-3 items-center">
           <i data-lucide="file-text" class="text-blue-600"></i>
           <span class="font-bold text-slate-800 text-lg">Generate Invoice / Quotation</span>
         </div>
         <div class="flex items-center gap-2">
-          <button 
-            onclick="triggerSystemPrint()" 
-            class="bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm shadow-sm"
-          >
+          <button onclick="triggerSystemPrint()" class="bg-blue-600 hover:bg-blue-500 text-white font-bold px-4 py-2 rounded-lg flex items-center gap-2 text-sm shadow-sm">
             <i data-lucide="download" class="w-4 h-4"></i> Save / Print PDF
           </button>
-          <button 
-            onclick="closeInvoiceModal()" 
-            class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold px-4 py-2 rounded-lg text-sm"
-          >
+          <button onclick="closeInvoiceModal()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 font-semibold px-4 py-2 rounded-lg text-sm">
             Cancel
           </button>
         </div>
       </div>
 
-      <!-- Live Editable Invoice Configuration -->
       <div class="p-6 bg-slate-50/50 border-b border-slate-100 modal-control-buttons grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Invoice / Reference No.</label>
-          <div class="flex items-center bg-white border border-slate-200 rounded-lg overflow-hidden focus-within:ring-2 focus-within:ring-blue-500">
-            <span class="px-2.5 py-1.5 bg-slate-100 text-slate-600 text-sm font-bold border-r border-slate-200 select-none">#INV</span>
-            <input type="text" id="invoiceNumInput" value="" placeholder="-2026-001" class="w-full px-2.5 py-1.5 bg-transparent text-sm outline-none" />
-          </div>
+          <input type="text" id="invoiceNumInput" value="" placeholder="2026-001" class="w-full px-3 py-1.5 bg-white border border-slate-200 rounded-lg text-sm" />
         </div>
         <div>
           <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Project Name</label>
@@ -585,15 +803,12 @@
         </div>
       </div>
 
-      <!-- Live Invoice Sheet Preview -->
       <div class="p-8 max-h-[70vh] overflow-y-auto bg-white">
         <div id="invoice-sheet" class="border border-slate-200 p-8 rounded-xl shadow-inner max-w-3xl mx-auto bg-white">
-          
-          <!-- Invoice Header -->
           <div class="flex justify-between items-start mb-8 pb-6 border-b border-slate-200">
             <div>
-              <h2 class="text-2xl font-black text-slate-800 tracking-tight">INVOICE & QUOTATION</h2>
-              <p class="text-xs text-slate-500 mt-1">3D PRINTING PRODUCTION & HARDWARE REPORT</p>
+              <h2 class="text-2xl font-black text-slate-800 tracking-tight">INVOICE &amp; QUOTATION</h2>
+              <p class="text-xs text-slate-500 mt-1">3D PRINTING PRODUCTION &amp; HARDWARE REPORT</p>
             </div>
             <div class="text-right">
               <span class="text-sm font-bold text-slate-700" id="invoice-id-display">#INV</span>
@@ -601,7 +816,6 @@
             </div>
           </div>
 
-          <!-- Project & client Meta details -->
           <div class="grid grid-cols-2 gap-4 mb-8 text-sm">
             <div>
               <span class="text-xs font-semibold text-slate-400 uppercase tracking-wide">Client / Attention</span>
@@ -613,7 +827,6 @@
             </div>
           </div>
 
-          <!-- Print Job Summary Stats Panel -->
           <div id="invoice-stats-grid" class="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-8 bg-slate-50 p-4 rounded-xl border border-slate-100">
             <div>
               <span class="text-xs font-medium text-slate-500">Machine Print Time</span>
@@ -634,25 +847,21 @@
             </div>
           </div>
 
-          <!-- Filament Used Table -->
           <div class="mb-6">
             <h4 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase mb-2">1. Filament Consumption</h4>
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="bg-slate-100 text-slate-700 uppercase font-bold text-[10px]">
-                  <th class="p-2 rounded-l-md">Filament Color / Name</th>
+                  <th class="p-2 rounded-l-md">Filament / Material</th>
                   <th class="p-2 text-right rounded-r-md">Used Weight</th>
                 </tr>
               </thead>
-              <tbody id="invoice-filaments-rows">
-                <!-- Dynamically populated rows -->
-              </tbody>
+              <tbody id="invoice-filaments-rows"></tbody>
             </table>
           </div>
 
-          <!-- Other Parts Used Table -->
           <div id="invoice-parts-section" class="mb-6">
-            <h4 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase mb-2">2. Hardware Components & Parts</h4>
+            <h4 class="text-xs font-extrabold text-slate-400 tracking-wider uppercase mb-2">2. Hardware Components &amp; Parts</h4>
             <table class="w-full text-left border-collapse text-xs">
               <thead>
                 <tr class="bg-slate-100 text-slate-700 uppercase font-bold text-[10px]">
@@ -662,13 +871,10 @@
                   <th class="p-2 text-right rounded-r-md">Total Cost</th>
                 </tr>
               </thead>
-              <tbody id="invoice-parts-rows">
-                <!-- Dynamically populated rows -->
-              </tbody>
+              <tbody id="invoice-parts-rows"></tbody>
             </table>
           </div>
 
-          <!-- Total Calculation Panel -->
           <div class="border-t-2 border-slate-900 pt-4 flex flex-col items-end">
             <div class="w-80 space-y-2">
               <div class="flex justify-between text-xs text-slate-500 font-medium">
@@ -688,7 +894,7 @@
                 <span id="invoice-discount-subtotal-display">- RM 0.00</span>
               </div>
               <div id="invoice-rounding-row" class="hidden flex justify-between text-xs text-slate-500 font-medium">
-                <span>Rounding Adjustment (1–5 → 0, 6–9 → 1):</span>
+                <span>Rounding Adjustment:</span>
                 <span id="invoice-rounding-display" class="font-semibold text-slate-700">RM 0.00</span>
               </div>
               <div class="flex justify-between text-base font-black text-slate-900 border-t border-slate-200 pt-2">
@@ -696,57 +902,6 @@
                 <span id="invoice-grand-display">RM 0.00</span>
               </div>
             </div>
-          </div>
-
-        </div>
-      </div>
-
-    </div>
-  </div>
-
-  <!-- DISCOUNT TIERS MODAL -->
-  <div id="discount-tiers-modal-backdrop" class="fixed inset-0 bg-slate-900/60 hidden z-50 overflow-y-auto p-4 md:p-6 backdrop-blur-sm flex items-center justify-center">
-    <div class="bg-white rounded-2xl shadow-2xl w-full max-w-xl overflow-hidden flex flex-col max-h-[90vh]">
-      <div class="bg-slate-100 p-4 border-b border-slate-200 flex justify-between items-center">
-        <div class="flex gap-2 items-center">
-          <i data-lucide="tag" class="text-emerald-600 w-5 h-5"></i>
-          <span class="font-bold text-slate-800 text-lg">Weight-Based Discount Tiers</span>
-        </div>
-        <button onclick="closeDiscountTiersModal()" class="text-slate-400 hover:text-slate-700 p-1 bg-slate-200 hover:bg-slate-300 rounded transition">
-          <i data-lucide="x" class="w-5 h-5"></i>
-        </button>
-      </div>
-      <div class="flex-1 overflow-y-auto p-6 bg-slate-50/50 flex flex-col gap-4">
-        <p class="text-xs text-slate-500 leading-relaxed">
-          Configure automatic volume discounts based on total print weight (grams). Changes are saved locally in your browser.
-        </p>
-
-        <div class="grid grid-cols-12 gap-2 px-2 text-[10px] font-bold text-slate-400 uppercase">
-          <div class="col-span-4">Min Weight (g)</div>
-          <div class="col-span-4">Max Weight (g)</div>
-          <div class="col-span-3">Discount (%)</div>
-          <div class="col-span-1"></div>
-        </div>
-
-        <div id="discount-tiers-editor-list" class="space-y-2">
-          <!-- Tier rows rendered via JS -->
-        </div>
-
-        <button onclick="addDiscountTierRow()" class="w-full py-2 bg-white border border-dashed border-slate-300 rounded-xl text-xs font-bold text-blue-600 hover:border-blue-400 hover:bg-blue-50/50 transition flex items-center justify-center gap-1.5">
-          <i data-lucide="plus" class="w-3.5 h-3.5"></i> Add Tier
-        </button>
-
-        <div class="flex flex-wrap justify-between items-center gap-2 pt-3 border-t border-slate-200 mt-2">
-          <button onclick="resetDefaultDiscountTiers()" class="text-xs font-semibold text-slate-500 hover:text-slate-700 px-3 py-2 rounded-lg hover:bg-slate-100 transition">
-            Reset Defaults
-          </button>
-          <div class="flex items-center gap-2">
-            <button onclick="closeDiscountTiersModal()" class="text-xs font-semibold text-slate-600 bg-slate-200 hover:bg-slate-300 px-4 py-2 rounded-lg transition">
-              Cancel
-            </button>
-            <button onclick="saveDiscountTiers()" class="text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 px-5 py-2 rounded-lg shadow-sm transition">
-              Save Tiers
-            </button>
           </div>
         </div>
       </div>
@@ -760,7 +915,7 @@
 
   <!-- Page Footer -->
   <footer class="max-w-7xl mx-auto mt-8 mb-4 text-center text-slate-400 text-xs px-4">
-    <p>3D Print Calculator v1.8.1 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
+    <p>3D Print Calculator v1.9.6 &copy; 2026. <a href="https://github.com/wanamirisa/3D-Print-Calculator" target="_blank" rel="noopener noreferrer" class="hover:text-blue-500 underline transition">View source on GitHub</a>.</p>
   </footer>
 
   <script>
@@ -770,7 +925,6 @@
 
     const DEFAULT_FILAMENT_TYPES = [
       { id: 'pla', type: 'PLA', pricePerGram: 0.40 },
-      { id: 'plaplus', type: 'PLA+', pricePerGram: 0.50 },
       { id: 'petg', type: 'PETG', pricePerGram: 0.60 }
     ];
 
@@ -1039,7 +1193,7 @@
         }
       } catch (err) {
         filamentTypes = [...DEFAULT_FILAMENT_TYPES];
-        if (statusEl) statusEl.innerText = 'Using built-in material rates (PLA, PLA+, PETG).';
+        if (statusEl) statusEl.innerText = 'Using built-in material rates (PLA, PETG).';
       }
 
       simplifiedItems.forEach(item => {
@@ -1474,7 +1628,10 @@
                 <div class="bg-blue-100 text-blue-600 p-1.5 rounded-lg"><i data-lucide="layers" class="w-4 h-4"></i></div>
                 <input type="text" class="plate-input text-lg font-bold text-slate-800 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-500 outline-none w-full sm:w-2/3 px-1 transition" data-plate-id="${p.id}" data-field="name" value="${p.name}">
               </div>
-              <div class="flex items-center gap-2">
+              <div class="flex flex-wrap items-center gap-2">
+                <button onclick="openModel3DModal('advanced', '${p.id}')" class="flex items-center gap-1 text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200 px-2 py-1.5 rounded-md hover:bg-teal-100 transition shadow-sm" title="Upload STL, OBJ, or 3MF file to estimate weight">
+                  <i data-lucide="box" class="w-3.5 h-3.5"></i> 3D Weight
+                </button>
                 <input type="file" id="upload-${p.id}" accept="image/*" class="hidden" onchange="handleSlicerUpload(event, '${p.id}')">
                 <button onclick="document.getElementById('upload-${p.id}').click()" class="flex items-center gap-1 text-[10px] font-bold bg-purple-100 text-purple-700 px-2 py-1.5 rounded-md hover:bg-purple-200 transition shadow-sm" id="ai-scan-btn-${p.id}">
                   <i data-lucide="scan-line" class="w-3.5 h-3.5"></i> AI Auto-Fill
@@ -2059,6 +2216,884 @@
       const targetPrintContainer = document.getElementById('invoice-print-area');
       targetPrintContainer.innerHTML = originSheet.outerHTML;
       window.print();
+    }
+
+    // --- 3D File Upload & Weight Estimator (.STL / .OBJ / .3MF) ---
+    const MAX_PREVIEW_TRIANGLES = 200000;
+    const MODEL_UNIT_TO_MM = { mm: 1, cm: 10, inch: 25.4, m: 1000, foot: 304.8, micron: 0.001 };
+    const MODEL_MATERIAL_DENSITIES = { PLA: 1.24, PETG: 1.27 };
+    let model3DState = {
+      contextMode: 'simplified', // 'simplified' | 'advanced'
+      targetPlateId: null,
+      parsedMesh: null,          // { fileName, format, rawVol, rawArea, minX..maxZ, triCount, previewPositions, defaultUnit }
+      unitWeight: 0,
+      totalWeight: 0
+    };
+
+    // Three.js viewer state (lazy initialized when modal renders a model)
+    let viewer3D = {
+      renderer: null,
+      scene: null,
+      camera: null,
+      mesh: null,
+      grid: null,
+      rafId: null,
+      isDragging: false,
+      prevX: 0,
+      prevY: 0,
+      spherical: { radius: 100, theta: Math.PI / 4, phi: Math.PI / 3 },
+      defaultRadius: 100,
+      listenersBound: false
+    };
+
+    function createMeshAccumulator() {
+      return {
+        signedVol6: 0,
+        area2: 0,
+        minX: Infinity, maxX: -Infinity,
+        minY: Infinity, maxY: -Infinity,
+        minZ: Infinity, maxZ: -Infinity
+      };
+    }
+
+    function accumulateTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, ox, oy, oz, acc) {
+      // Shift triangle by local origin to keep floating-point precision stable
+      const v0x = ax - ox, v0y = ay - oy, v0z = az - oz;
+      const v1x = bx - ox, v1y = by - oy, v1z = bz - oz;
+      const v2x = cx - ox, v2y = cy - oy, v2z = cz - oz;
+
+      // Signed tetrahedron volume * 6 = v0 · (v1 × v2)
+      const crossX = v1y * v2z - v1z * v2y;
+      const crossY = v1z * v2x - v1x * v2z;
+      const crossZ = v1x * v2y - v1y * v2x;
+      acc.signedVol6 += (v0x * crossX + v0y * crossY + v0z * crossZ);
+
+      // Triangle surface area * 2 = |(v1 - v0) × (v2 - v0)|
+      const e1x = v1x - v0x, e1y = v1y - v0y, e1z = v1z - v0z;
+      const e2x = v2x - v0x, e2y = v2y - v0y, e2z = v2z - v0z;
+      const acx = e1y * e2z - e1z * e2y;
+      const acy = e1z * e2x - e1x * e2z;
+      const acz = e1x * e2y - e1y * e2x;
+      acc.area2 += Math.sqrt(acx * acx + acy * acy + acz * acz);
+
+      // Track world-space bounding box
+      if (ax < acc.minX) acc.minX = ax;
+      if (bx < acc.minX) acc.minX = bx;
+      if (cx < acc.minX) acc.minX = cx;
+      if (ax > acc.maxX) acc.maxX = ax;
+      if (bx > acc.maxX) acc.maxX = bx;
+      if (cx > acc.maxX) acc.maxX = cx;
+
+      if (ay < acc.minY) acc.minY = ay;
+      if (by < acc.minY) acc.minY = by;
+      if (cy < acc.minY) acc.minY = cy;
+      if (ay > acc.maxY) acc.maxY = ay;
+      if (by > acc.maxY) acc.maxY = by;
+      if (cy > acc.maxY) acc.maxY = cy;
+
+      if (az < acc.minZ) acc.minZ = az;
+      if (bz < acc.minZ) acc.minZ = bz;
+      if (cz < acc.minZ) acc.minZ = cz;
+      if (az > acc.maxZ) acc.maxZ = az;
+      if (bz > acc.maxZ) acc.maxZ = bz;
+      if (cz > acc.maxZ) acc.maxZ = cz;
+    }
+
+    function finalizeMeshStats(volume, area, acc, triCount, previewPositions, defaultUnit) {
+      return {
+        rawVol: Math.max(0, volume),
+        rawArea: Math.max(0, area),
+        sizeX: Math.max(0, acc.maxX - acc.minX),
+        sizeY: Math.max(0, acc.maxY - acc.minY),
+        sizeZ: Math.max(0, acc.maxZ - acc.minZ),
+        centerX: (acc.minX + acc.maxX) / 2,
+        centerY: (acc.minY + acc.maxY) / 2,
+        centerZ: (acc.minZ + acc.maxZ) / 2,
+        triCount,
+        previewPositions: previewPositions instanceof Float32Array ? previewPositions : new Float32Array(previewPositions),
+        defaultUnit: defaultUnit || 'mm'
+      };
+    }
+
+    // Parse Binary or ASCII STL
+    function parseSTL(buffer) {
+      const byteLength = buffer.byteLength;
+      if (byteLength < 84) {
+        return parseASCIISTL(new TextDecoder('utf-8').decode(buffer));
+      }
+      const view = new DataView(buffer);
+      const triCount = view.getUint32(80, true);
+      const expectedBinarySize = 84 + triCount * 50;
+
+      if (expectedBinarySize === byteLength) {
+        return parseBinarySTL(view, triCount);
+      }
+
+      const headerSlice = new TextDecoder('utf-8').decode(new Uint8Array(buffer, 0, Math.min(byteLength, 4096)));
+      if (/^\s*solid\b/i.test(headerSlice) && /\bfacet\s+normal\b/i.test(headerSlice)) {
+        return parseASCIISTL(new TextDecoder('utf-8').decode(buffer));
+      }
+
+      if (triCount > 0 && expectedBinarySize <= byteLength) {
+        return parseBinarySTL(view, triCount);
+      }
+      return parseASCIISTL(new TextDecoder('utf-8').decode(buffer));
+    }
+
+    function parseBinarySTL(view, triCount) {
+      if (triCount <= 0) throw new Error('No triangles found in binary STL file.');
+      const acc = createMeshAccumulator();
+      const stride = Math.max(1, Math.ceil(triCount / MAX_PREVIEW_TRIANGLES));
+      const preview = [];
+
+      let ox = 0, oy = 0, oz = 0;
+      for (let i = 0; i < triCount; i++) {
+        const off = 84 + i * 50 + 12; // Skip 12-byte facet normal
+        const ax = view.getFloat32(off, true);
+        const ay = view.getFloat32(off + 4, true);
+        const az = view.getFloat32(off + 8, true);
+        const bx = view.getFloat32(off + 12, true);
+        const by = view.getFloat32(off + 16, true);
+        const bz = view.getFloat32(off + 20, true);
+        const cx = view.getFloat32(off + 24, true);
+        const cy = view.getFloat32(off + 28, true);
+        const cz = view.getFloat32(off + 32, true);
+
+        if (i === 0) { ox = ax; oy = ay; oz = az; }
+        accumulateTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, ox, oy, oz, acc);
+
+        if (i % stride === 0) {
+          preview.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+        }
+      }
+
+      return finalizeMeshStats(Math.abs(acc.signedVol6) / 6, acc.area2 / 2, acc, triCount, preview, 'mm');
+    }
+
+    function parseASCIISTL(text) {
+      const vertexRegex = /vertex\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)\s+([+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?)/g;
+      const verts = [];
+      let match;
+      while ((match = vertexRegex.exec(text)) !== null) {
+        verts.push(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+      }
+      const triCount = Math.floor(verts.length / 9);
+      if (triCount === 0) throw new Error('No triangles found in ASCII STL file.');
+
+      const acc = createMeshAccumulator();
+      const ox = verts[0], oy = verts[1], oz = verts[2];
+      const stride = Math.max(1, Math.ceil(triCount / MAX_PREVIEW_TRIANGLES));
+      const preview = [];
+
+      for (let i = 0; i < triCount; i++) {
+        const b = i * 9;
+        const ax = verts[b], ay = verts[b + 1], az = verts[b + 2];
+        const bx = verts[b + 3], by = verts[b + 4], bz = verts[b + 5];
+        const cx = verts[b + 6], cy = verts[b + 7], cz = verts[b + 8];
+        accumulateTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, ox, oy, oz, acc);
+
+        if (i % stride === 0) {
+          preview.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+        }
+      }
+
+      return finalizeMeshStats(Math.abs(acc.signedVol6) / 6, acc.area2 / 2, acc, triCount, preview, 'mm');
+    }
+
+    // Parse Wavefront OBJ (supports triangles, quads, and n-gons)
+    function parseOBJ(text) {
+      const vertices = [];
+      const faces = [];
+      const lines = text.split(/\r?\n/);
+
+      for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line || line[0] === '#') continue;
+        if (line.startsWith('v ')) {
+          const parts = line.split(/\s+/);
+          if (parts.length >= 4) {
+            vertices.push(parseFloat(parts[1]), parseFloat(parts[2]), parseFloat(parts[3]));
+          }
+        } else if (line.startsWith('f ')) {
+          const parts = line.split(/\s+/).slice(1);
+          if (parts.length >= 3) {
+            const vTotal = vertices.length / 3;
+            const indices = [];
+            for (let j = 0; j < parts.length; j++) {
+              const rawIdx = parseInt(parts[j].split('/')[0], 10);
+              if (!Number.isNaN(rawIdx)) {
+                const idx = rawIdx < 0 ? vTotal + rawIdx : rawIdx - 1;
+                if (idx >= 0 && idx < vTotal) indices.push(idx);
+              }
+            }
+            for (let j = 1; j < indices.length - 1; j++) {
+              faces.push(indices[0], indices[j], indices[j + 1]);
+            }
+          }
+        }
+      }
+
+      const triCount = Math.floor(faces.length / 3);
+      if (triCount === 0) throw new Error('No valid faces found in OBJ file.');
+
+      const acc = createMeshAccumulator();
+      const f0 = faces[0] * 3;
+      const ox = vertices[f0], oy = vertices[f0 + 1], oz = vertices[f0 + 2];
+      const stride = Math.max(1, Math.ceil(triCount / MAX_PREVIEW_TRIANGLES));
+      const preview = [];
+
+      for (let i = 0; i < triCount; i++) {
+        const i0 = faces[i * 3] * 3;
+        const i1 = faces[i * 3 + 1] * 3;
+        const i2 = faces[i * 3 + 2] * 3;
+        const ax = vertices[i0], ay = vertices[i0 + 1], az = vertices[i0 + 2];
+        const bx = vertices[i1], by = vertices[i1 + 1], bz = vertices[i1 + 2];
+        const cx = vertices[i2], cy = vertices[i2 + 1], cz = vertices[i2 + 2];
+
+        accumulateTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, ox, oy, oz, acc);
+        if (i % stride === 0) {
+          preview.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+        }
+      }
+
+      return finalizeMeshStats(Math.abs(acc.signedVol6) / 6, acc.area2 / 2, acc, triCount, preview, 'mm');
+    }
+
+    // Parse 3MF (ZIP archive with XML meshes, components & Bambu/Orca p:path refs)
+    function parse3mfTransform(str) {
+      if (!str) return [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+      const vals = str.trim().split(/\s+/).map(Number);
+      if (vals.length !== 12 || vals.some(Number.isNaN)) {
+        return [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+      }
+      return vals;
+    }
+
+    function multiply3mfMatrices(a, b) {
+      return [
+        a[0]*b[0] + a[1]*b[3] + a[2]*b[6],
+        a[0]*b[1] + a[1]*b[4] + a[2]*b[7],
+        a[0]*b[2] + a[1]*b[5] + a[2]*b[8],
+        a[3]*b[0] + a[4]*b[3] + a[5]*b[6],
+        a[3]*b[1] + a[4]*b[4] + a[5]*b[7],
+        a[3]*b[2] + a[4]*b[5] + a[5]*b[8],
+        a[6]*b[0] + a[7]*b[3] + a[8]*b[6],
+        a[6]*b[1] + a[7]*b[4] + a[8]*b[7],
+        a[6]*b[2] + a[7]*b[5] + a[8]*b[8],
+        a[9]*b[0] + a[10]*b[3] + a[11]*b[6] + b[9],
+        a[9]*b[1] + a[10]*b[4] + a[11]*b[7] + b[10],
+        a[9]*b[2] + a[10]*b[5] + a[11]*b[8] + b[11]
+      ];
+    }
+
+    function apply3mfTransform(x, y, z, m) {
+      return [
+        x * m[0] + y * m[3] + z * m[6] + m[9],
+        x * m[1] + y * m[4] + z * m[7] + m[10],
+        x * m[2] + y * m[5] + z * m[8] + m[11]
+      ];
+    }
+
+    function getElementsByLocalName(root, localName) {
+      const results = [];
+      const all = root.getElementsByTagName('*');
+      for (let i = 0; i < all.length; i++) {
+        if (all[i].localName === localName) results.push(all[i]);
+      }
+      return results;
+    }
+
+    function getComponentPathAttr(compEl) {
+      const attrs = compEl.attributes;
+      for (let i = 0; i < attrs.length; i++) {
+        if (attrs[i].localName === 'path') return attrs[i].value;
+      }
+      return null;
+    }
+
+    async function parse3MF(buffer) {
+      if (typeof window.JSZip === 'undefined') {
+        throw new Error('JSZip library failed to load. Please check your internet connection to read .3mf files.');
+      }
+
+      const zip = await window.JSZip.loadAsync(buffer);
+      const fileKeys = Object.keys(zip.files);
+      const findZipEntry = (targetPath) => {
+        const clean = targetPath.replace(/^\/+/, '').toLowerCase();
+        const key = fileKeys.find(k => k.replace(/^\/+/, '').toLowerCase() === clean);
+        return key ? { key, file: zip.files[key] } : null;
+      };
+
+      const xmlCache = {};
+      const loadModelDoc = async (path) => {
+        const entry = findZipEntry(path);
+        if (!entry) return null;
+        if (xmlCache[entry.key]) return xmlCache[entry.key];
+        const xmlText = await entry.file.async('text');
+        const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
+        if (doc.querySelector('parsererror')) {
+          throw new Error(`Invalid XML in 3MF entry: ${entry.key}`);
+        }
+        const modelEl = doc.documentElement;
+        const unitAttr = (modelEl.getAttribute('unit') || 'millimeter').toLowerCase();
+        const unitMap = { micron: 'micron', millimeter: 'mm', centimeter: 'cm', inch: 'inch', foot: 'foot', meter: 'm' };
+        const objects = {};
+        getElementsByLocalName(modelEl, 'object').forEach(obj => {
+          const id = obj.getAttribute('id');
+          if (id) objects[id] = obj;
+        });
+        const parsed = { key: entry.key, modelEl, objects, unitKey: unitMap[unitAttr] || 'mm' };
+        xmlCache[entry.key] = parsed;
+        return parsed;
+      };
+
+      let rootPath = '3D/3dmodel.model';
+      const relsEntry = findZipEntry('_rels/.rels');
+      if (relsEntry) {
+        try {
+          const relsText = await relsEntry.file.async('text');
+          const relsDoc = new DOMParser().parseFromString(relsText, 'application/xml');
+          const rels = getElementsByLocalName(relsDoc, 'Relationship');
+          const modelRel = rels.find(r => (r.getAttribute('Type') || '').toLowerCase().includes('/3dmodel'));
+          if (modelRel && modelRel.getAttribute('Target')) {
+            rootPath = modelRel.getAttribute('Target');
+          }
+        } catch (err) {
+          console.warn('Could not parse 3MF .rels, falling back to 3D/3dmodel.model', err);
+        }
+      }
+
+      const rootDoc = await loadModelDoc(rootPath);
+      if (!rootDoc) throw new Error('Could not locate 3D/3dmodel.model inside the .3mf archive.');
+
+      const globalAcc = createMeshAccumulator();
+      let totalVol = 0;
+      let totalArea = 0;
+      let totalTris = 0;
+      const preview = [];
+      let previewTriBudget = 0;
+
+      const processObject = async (docInfo, objectId, parentMatrix, depth) => {
+        if (!docInfo || depth > 16) return;
+        const objEl = docInfo.objects[objectId];
+        if (!objEl) return;
+
+        // Check components first
+        const compEls = getElementsByLocalName(objEl, 'component');
+        for (let i = 0; i < compEls.length; i++) {
+          const comp = compEls[i];
+          const childId = comp.getAttribute('objectid');
+          const childPath = getComponentPathAttr(comp);
+          const childMatrix = multiply3mfMatrices(parse3mfTransform(comp.getAttribute('transform')), parentMatrix);
+          const childDoc = childPath ? await loadModelDoc(childPath) : docInfo;
+          await processObject(childDoc, childId, childMatrix, depth + 1);
+        }
+
+        // Process direct mesh if present
+        const meshEls = getElementsByLocalName(objEl, 'mesh');
+        for (let mIdx = 0; mIdx < meshEls.length; mIdx++) {
+          const meshEl = meshEls[mIdx];
+          const vertEls = getElementsByLocalName(meshEl, 'vertex');
+          const triEls = getElementsByLocalName(meshEl, 'triangle');
+          if (vertEls.length === 0 || triEls.length === 0) continue;
+
+          // Transform all vertices in this mesh once
+          const tx = new Float64Array(vertEls.length);
+          const ty = new Float64Array(vertEls.length);
+          const tz = new Float64Array(vertEls.length);
+          for (let v = 0; v < vertEls.length; v++) {
+            const p = apply3mfTransform(
+              parseFloat(vertEls[v].getAttribute('x')) || 0,
+              parseFloat(vertEls[v].getAttribute('y')) || 0,
+              parseFloat(vertEls[v].getAttribute('z')) || 0,
+              parentMatrix
+            );
+            tx[v] = p[0]; ty[v] = p[1]; tz[v] = p[2];
+          }
+
+          // Compute signed volume per mesh instance so opposite windings across objects don't cancel
+          const meshAcc = createMeshAccumulator();
+          const ox = tx[0], oy = ty[0], oz = tz[0];
+          const localStride = triEls.length > MAX_PREVIEW_TRIANGLES ? Math.ceil(triEls.length / MAX_PREVIEW_TRIANGLES) : 1;
+
+          for (let t = 0; t < triEls.length; t++) {
+            const v1 = parseInt(triEls[t].getAttribute('v1'), 10);
+            const v2 = parseInt(triEls[t].getAttribute('v2'), 10);
+            const v3 = parseInt(triEls[t].getAttribute('v3'), 10);
+            if (Number.isNaN(v1) || Number.isNaN(v2) || Number.isNaN(v3)) continue;
+            if (v1 >= vertEls.length || v2 >= vertEls.length || v3 >= vertEls.length) continue;
+
+            const ax = tx[v1], ay = ty[v1], az = tz[v1];
+            const bx = tx[v2], by = ty[v2], bz = tz[v2];
+            const cx = tx[v3], cy = ty[v3], cz = tz[v3];
+
+            accumulateTriangle(ax, ay, az, bx, by, bz, cx, cy, cz, ox, oy, oz, meshAcc);
+            totalTris++;
+
+            if (t % localStride === 0 && previewTriBudget < MAX_PREVIEW_TRIANGLES) {
+              preview.push(ax, ay, az, bx, by, bz, cx, cy, cz);
+              previewTriBudget++;
+            }
+          }
+
+          totalVol += Math.abs(meshAcc.signedVol6) / 6;
+          totalArea += meshAcc.area2 / 2;
+
+          if (meshAcc.minX < globalAcc.minX) globalAcc.minX = meshAcc.minX;
+          if (meshAcc.maxX > globalAcc.maxX) globalAcc.maxX = meshAcc.maxX;
+          if (meshAcc.minY < globalAcc.minY) globalAcc.minY = meshAcc.minY;
+          if (meshAcc.maxY > globalAcc.maxY) globalAcc.maxY = meshAcc.maxY;
+          if (meshAcc.minZ < globalAcc.minZ) globalAcc.minZ = meshAcc.minZ;
+          if (meshAcc.maxZ > globalAcc.maxZ) globalAcc.maxZ = meshAcc.maxZ;
+        }
+      };
+
+      const itemEls = getElementsByLocalName(rootDoc.modelEl, 'item');
+      if (itemEls.length > 0) {
+        for (let i = 0; i < itemEls.length; i++) {
+          const objId = itemEls[i].getAttribute('objectid');
+          const matrix = parse3mfTransform(itemEls[i].getAttribute('transform'));
+          await processObject(rootDoc, objId, matrix, 0);
+        }
+      } else {
+        // Fallback: process all objects in root model directly
+        const ids = Object.keys(rootDoc.objects);
+        for (let i = 0; i < ids.length; i++) {
+          await processObject(rootDoc, ids[i], [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0], 0);
+        }
+      }
+
+      if (totalTris === 0) throw new Error('No 3D mesh triangles found inside this .3mf file.');
+
+      // Normalize any non-mm declared 3MF unit into mm? Keep rawUnit so File Units dropdown reflects it
+      const mappedUnit = ['mm', 'cm', 'inch', 'm'].includes(rootDoc.unitKey) ? rootDoc.unitKey : 'mm';
+      if (mappedUnit !== rootDoc.unitKey) {
+        const toMm = MODEL_UNIT_TO_MM[rootDoc.unitKey] || 1;
+        const scaledPreview = preview.map(v => v * toMm);
+        const scaledAcc = {
+          minX: globalAcc.minX * toMm, maxX: globalAcc.maxX * toMm,
+          minY: globalAcc.minY * toMm, maxY: globalAcc.maxY * toMm,
+          minZ: globalAcc.minZ * toMm, maxZ: globalAcc.maxZ * toMm
+        };
+        return finalizeMeshStats(totalVol * toMm * toMm * toMm, totalArea * toMm * toMm, scaledAcc, totalTris, scaledPreview, 'mm');
+      }
+
+      return finalizeMeshStats(totalVol, totalArea, globalAcc, totalTris, preview, mappedUnit);
+    }
+
+    // --- Modal Controls & Interaction ---
+    function openModel3DModal(contextMode = 'simplified', targetPlateId = null) {
+      model3DState.contextMode = contextMode || calcMode;
+      model3DState.targetPlateId = targetPlateId;
+
+      syncModel3DDensityFromContext();
+
+      document.getElementById('model3d-modal-backdrop').classList.remove('hidden');
+      lucide.createIcons();
+
+      if (model3DState.parsedMesh) {
+        setTimeout(() => renderModel3DPreview(model3DState.parsedMesh), 50);
+      }
+    }
+
+    function closeModel3DModal() {
+      document.getElementById('model3d-modal-backdrop').classList.add('hidden');
+      if (viewer3D.rafId) {
+        cancelAnimationFrame(viewer3D.rafId);
+        viewer3D.rafId = null;
+      }
+    }
+
+    function syncModel3DDensityFromContext() {
+      const presetEl = document.getElementById('model3d-material-preset');
+      if (!presetEl || model3DState.contextMode !== 'simplified') return;
+
+      const item = simplifiedItems.find(i => !(Number(i.weight) > 0)) || simplifiedItems[0];
+      const typeObj = item ? filamentTypes.find(t => t.id === item.typeId) : null;
+      const label = (typeObj?.type || 'PLA').toUpperCase();
+
+      // Match exact material first, then longest substring match
+      const options = Array.from(presetEl.options);
+      const matchedOption = options.find(opt => label === opt.value.toUpperCase())
+        || options
+          .filter(opt => label.includes(opt.value.toUpperCase()))
+          .sort((a, b) => b.value.length - a.value.length)[0];
+      if (matchedOption) {
+        presetEl.value = matchedOption.value;
+      }
+    }
+
+    function showModel3DStatus(message, type = 'info') {
+      const box = document.getElementById('model3d-status-box');
+      if (!box) return;
+      box.classList.remove('hidden', 'bg-rose-50', 'text-rose-800', 'border-rose-200', 'bg-blue-50', 'text-blue-700', 'border-blue-200', 'bg-emerald-50', 'text-emerald-800', 'border-emerald-200');
+
+      if (type === 'error') {
+        box.classList.add('bg-rose-50', 'text-rose-800', 'border-rose-200');
+      } else if (type === 'success') {
+        box.classList.add('bg-emerald-50', 'text-emerald-800', 'border-emerald-200');
+      } else {
+        box.classList.add('bg-blue-50', 'text-blue-700', 'border-blue-200');
+      }
+      box.innerText = message;
+    }
+
+    function handleModel3DDragOver(event) {
+      event.preventDefault();
+      const dz = document.getElementById('model3d-dropzone');
+      if (dz) dz.classList.add('border-teal-500', 'bg-teal-50');
+    }
+
+    function handleModel3DDragLeave(event) {
+      event.preventDefault();
+      const dz = document.getElementById('model3d-dropzone');
+      if (dz) dz.classList.remove('border-teal-500', 'bg-teal-50');
+    }
+
+    function handleModel3DDrop(event) {
+      event.preventDefault();
+      const dz = document.getElementById('model3d-dropzone');
+      if (dz) dz.classList.remove('border-teal-500', 'bg-teal-50');
+      const file = event.dataTransfer?.files?.[0];
+      if (file) processModel3DFile(file);
+    }
+
+    function handleModel3DInput(event) {
+      const file = event.target.files?.[0];
+      if (file) processModel3DFile(file);
+      event.target.value = '';
+    }
+
+    async function processModel3DFile(file) {
+      const ext = (file.name.split('.').pop() || '').toLowerCase();
+      if (!['stl', 'obj', '3mf'].includes(ext)) {
+        showModel3DStatus('Unsupported file format. Please upload a .STL, .OBJ, or .3MF file.', 'error');
+        return;
+      }
+
+      showModel3DStatus(`Analyzing "${file.name}" (${(file.size / 1024).toFixed(1)} KB)...`, 'info');
+
+      try {
+        let parsed;
+        if (ext === 'stl') {
+          const buffer = await file.arrayBuffer();
+          parsed = parseSTL(buffer);
+        } else if (ext === 'obj') {
+          const text = await file.text();
+          parsed = parseOBJ(text);
+        } else if (ext === '3mf') {
+          const buffer = await file.arrayBuffer();
+          parsed = await parse3MF(buffer);
+        }
+
+        parsed.fileName = file.name;
+        parsed.format = ext.toUpperCase();
+        model3DState.parsedMesh = parsed;
+
+        const unitEl = document.getElementById('model3d-unit');
+        const scaleEl = document.getElementById('model3d-scale');
+        if (unitEl) unitEl.value = parsed.defaultUnit || 'mm';
+        if (scaleEl) scaleEl.value = 100;
+
+        document.getElementById('model3d-workspace').classList.remove('hidden');
+        document.getElementById('model3d-stat-filename').innerText = parsed.fileName;
+        document.getElementById('model3d-stat-format').innerText = parsed.format;
+        document.getElementById('model3d-stat-tris').innerText = parsed.triCount.toLocaleString();
+
+        recalcModel3DWeight();
+        showModel3DStatus(`Loaded "${file.name}" successfully (${parsed.triCount.toLocaleString()} triangles).`, 'success');
+        setTimeout(() => renderModel3DPreview(parsed), 40);
+        lucide.createIcons();
+      } catch (err) {
+        console.error('3D file parse error:', err);
+        showModel3DStatus(`Could not parse 3D file: ${err.message || 'Unknown error'}`, 'error');
+      }
+    }
+
+    function onModel3DMaterialChange() {
+      recalcModel3DWeight();
+    }
+
+    function recalcModel3DWeight() {
+      const mesh = model3DState.parsedMesh;
+      if (!mesh) return;
+
+      const unitKey = document.getElementById('model3d-unit')?.value || 'mm';
+      const unitToMm = MODEL_UNIT_TO_MM[unitKey] || 1;
+      const scalePct = Math.max(0.1, Number(document.getElementById('model3d-scale')?.value) || 100);
+      const qty = Math.max(1, Math.floor(Number(document.getElementById('model3d-qty')?.value) || 1));
+      const presetEl = document.getElementById('model3d-material-preset');
+      const selectedOpt = presetEl?.selectedOptions?.[0];
+      const density = Math.max(0.01, Number(selectedOpt?.getAttribute('data-density')) || MODEL_MATERIAL_DENSITIES[presetEl?.value] || 1.24);
+      const infillPct = Math.min(100, Math.max(0, Number(document.getElementById('model3d-infill')?.value) ?? 15));
+      const wallLoops = Math.max(1, Math.floor(Number(document.getElementById('model3d-walls')?.value) || 2));
+      const supportBufPct = Math.max(0, Number(document.getElementById('model3d-support-buffer')?.value) || 0);
+
+      const infillLabel = document.getElementById('model3d-infill-label');
+      if (infillLabel) infillLabel.innerText = `${infillPct}%`;
+
+      // Scale geometry metrics to mm
+      const linearScale = unitToMm * (scalePct / 100);
+      const sizeX = mesh.sizeX * linearScale;
+      const sizeY = mesh.sizeY * linearScale;
+      const sizeZ = mesh.sizeZ * linearScale;
+      const volMm3 = mesh.rawVol * Math.pow(linearScale, 3);
+      const areaMm2 = mesh.rawArea * Math.pow(linearScale, 2);
+
+      const volCm3 = volMm3 / 1000;
+      const areaCm2 = areaMm2 / 100;
+
+      // Update mesh stat readout
+      document.getElementById('model3d-stat-dims').innerText = `${sizeX.toFixed(1)} × ${sizeY.toFixed(1)} × ${sizeZ.toFixed(1)} mm`;
+      document.getElementById('model3d-stat-volume').innerText = `${volCm3.toFixed(2)} cm³`;
+      document.getElementById('model3d-stat-area').innerText = `${areaCm2.toFixed(1)} cm²`;
+
+      const warnEl = document.getElementById('model3d-scale-warning');
+      if (warnEl) {
+        if (Math.max(sizeX, sizeY, sizeZ) < 2) warnEl.classList.remove('hidden');
+        else warnEl.classList.add('hidden');
+      }
+
+      // Compute FDM shell (walls + top/bottom) + infill effective volume
+      let effectiveVolCm3 = volCm3;
+      if (infillPct < 100) {
+        // Approximate perimeter thickness (~0.42mm/wall) & top/bottom (~0.8mm) with 0.85 corner-overlap factor
+        const wallThicknessMm = wallLoops * 0.42;
+        const avgShellMm = wallThicknessMm * 0.7 + 0.8 * 0.3;
+        const shellVolCm3 = Math.min(volCm3, (areaMm2 * avgShellMm * 0.85) / 1000);
+        const innerVolCm3 = Math.max(0, volCm3 - shellVolCm3);
+        effectiveVolCm3 = shellVolCm3 + innerVolCm3 * (infillPct / 100);
+      }
+
+      const bufferMultiplier = 1 + supportBufPct / 100;
+      const unitWeight = effectiveVolCm3 * density * bufferMultiplier;
+      const totalWeight = unitWeight * qty;
+
+      model3DState.unitWeight = unitWeight;
+      model3DState.totalWeight = totalWeight;
+
+      document.getElementById('model3d-result-qty-label').innerText = `(×${qty})`;
+      document.getElementById('model3d-result-unit-weight').innerText = `${unitWeight.toFixed(2)} g`;
+      document.getElementById('model3d-result-total-weight').innerText = `${totalWeight.toFixed(2)} g`;
+    }
+
+    function applyModel3DWeight() {
+      if (!model3DState.parsedMesh) return;
+      const roundedWeight = Number(model3DState.totalWeight.toFixed(2));
+
+      if (model3DState.contextMode === 'simplified') {
+        const preset = (document.getElementById('model3d-material-preset')?.value || 'PLA').toUpperCase();
+        const matchedType = filamentTypes.find(t => t.type.toUpperCase() === preset)
+          || [...filamentTypes]
+            .filter(t => t.type.toUpperCase().includes(preset) || preset.includes(t.type.toUpperCase()))
+            .sort((a, b) => b.type.length - a.type.length)[0];
+        const emptyRow = simplifiedItems.find(i => !(Number(i.weight) > 0));
+
+        if (emptyRow) {
+          emptyRow.weight = roundedWeight;
+          if (matchedType) emptyRow.typeId = matchedType.id;
+        } else {
+          simplifiedItems.push({
+            id: 'simp_' + Math.random().toString(36).substr(2, 6),
+            typeId: matchedType ? matchedType.id : (filamentTypes[0]?.id || 'pla'),
+            weight: roundedWeight
+          });
+        }
+        renderSimplifiedItems();
+        updateMetrics();
+      } else {
+        const plate = plates.find(p => p.id === model3DState.targetPlateId) || plates[0];
+        if (plate) {
+          if (plate.weightInputMode === 'simple') {
+            plate.totalSlicerWeight = roundedWeight;
+          } else {
+            plate.modelWeight = roundedWeight;
+          }
+          if (plate.filaments.length === 1) {
+            plate.filaments[0].usedWeight = roundedWeight;
+          }
+          renderPlates();
+          updateMetrics();
+        }
+      }
+
+      closeModel3DModal();
+    }
+
+    // --- Interactive Three.js 3D Preview ---
+    function updateModel3DCamera() {
+      if (!viewer3D.camera) return;
+      const { radius, theta, phi } = viewer3D.spherical;
+      const safePhi = Math.min(Math.PI - 0.08, Math.max(0.08, phi));
+      viewer3D.spherical.phi = safePhi;
+      viewer3D.camera.position.set(
+        radius * Math.sin(safePhi) * Math.sin(theta),
+        radius * Math.cos(safePhi),
+        radius * Math.sin(safePhi) * Math.cos(theta)
+      );
+      viewer3D.camera.lookAt(0, 0, 0);
+    }
+
+    function resetModel3DCamera() {
+      viewer3D.spherical.radius = viewer3D.defaultRadius || 100;
+      viewer3D.spherical.theta = Math.PI / 4;
+      viewer3D.spherical.phi = Math.PI / 3;
+      updateModel3DCamera();
+    }
+
+    function resizeModel3DViewer() {
+      const container = document.getElementById('model3d-preview-container');
+      if (!container || !viewer3D.renderer || !viewer3D.camera) return;
+      const w = container.clientWidth;
+      const h = container.clientHeight;
+      if (w > 0 && h > 0) {
+        viewer3D.camera.aspect = w / h;
+        viewer3D.camera.updateProjectionMatrix();
+        viewer3D.renderer.setSize(w, h, false);
+      }
+    }
+
+    function renderModel3DPreview(parsedMesh) {
+      const container = document.getElementById('model3d-preview-container');
+      const fallback = document.getElementById('model3d-preview-fallback');
+      if (!container) return;
+
+      if (typeof window.THREE === 'undefined') {
+        if (fallback) fallback.classList.remove('hidden');
+        return;
+      }
+      if (fallback) fallback.classList.add('hidden');
+
+      if (!viewer3D.renderer) {
+        viewer3D.scene = new THREE.Scene();
+        viewer3D.camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100000);
+        viewer3D.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        viewer3D.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+        viewer3D.renderer.domElement.style.width = '100%';
+        viewer3D.renderer.domElement.style.height = '100%';
+        viewer3D.renderer.domElement.style.display = 'block';
+        container.innerHTML = '';
+        container.appendChild(viewer3D.renderer.domElement);
+
+        const hemi = new THREE.HemisphereLight(0xffffff, 0x334155, 0.95);
+        viewer3D.scene.add(hemi);
+        const dir1 = new THREE.DirectionalLight(0xffffff, 0.7);
+        dir1.position.set(1, 2, 1.5);
+        viewer3D.scene.add(dir1);
+        const dir2 = new THREE.DirectionalLight(0x93c5fd, 0.35);
+        dir2.position.set(-1.5, -0.5, -1);
+        viewer3D.scene.add(dir2);
+
+        if (!viewer3D.listenersBound) {
+          const dom = viewer3D.renderer.domElement;
+          dom.addEventListener('mousedown', (e) => {
+            viewer3D.isDragging = true;
+            viewer3D.prevX = e.clientX;
+            viewer3D.prevY = e.clientY;
+          });
+          window.addEventListener('mousemove', (e) => {
+            if (!viewer3D.isDragging) return;
+            const dx = e.clientX - viewer3D.prevX;
+            const dy = e.clientY - viewer3D.prevY;
+            viewer3D.prevX = e.clientX;
+            viewer3D.prevY = e.clientY;
+            viewer3D.spherical.theta -= dx * 0.01;
+            viewer3D.spherical.phi -= dy * 0.01;
+            updateModel3DCamera();
+          });
+          window.addEventListener('mouseup', () => { viewer3D.isDragging = false; });
+
+          dom.addEventListener('touchstart', (e) => {
+            if (e.touches.length === 1) {
+              viewer3D.isDragging = true;
+              viewer3D.prevX = e.touches[0].clientX;
+              viewer3D.prevY = e.touches[0].clientY;
+            }
+          }, { passive: true });
+          dom.addEventListener('touchmove', (e) => {
+            if (!viewer3D.isDragging || e.touches.length !== 1) return;
+            e.preventDefault();
+            const dx = e.touches[0].clientX - viewer3D.prevX;
+            const dy = e.touches[0].clientY - viewer3D.prevY;
+            viewer3D.prevX = e.touches[0].clientX;
+            viewer3D.prevY = e.touches[0].clientY;
+            viewer3D.spherical.theta -= dx * 0.012;
+            viewer3D.spherical.phi -= dy * 0.012;
+            updateModel3DCamera();
+          }, { passive: false });
+          window.addEventListener('touchend', () => { viewer3D.isDragging = false; });
+
+          dom.addEventListener('wheel', (e) => {
+            e.preventDefault();
+            const factor = e.deltaY > 0 ? 1.1 : 0.9;
+            viewer3D.spherical.radius = Math.max(viewer3D.defaultRadius * 0.25, Math.min(viewer3D.defaultRadius * 6, viewer3D.spherical.radius * factor));
+            updateModel3DCamera();
+          }, { passive: false });
+
+          window.addEventListener('resize', resizeModel3DViewer);
+          viewer3D.listenersBound = true;
+        }
+      }
+
+      // Remove old mesh & grid
+      if (viewer3D.mesh) {
+        viewer3D.scene.remove(viewer3D.mesh);
+        viewer3D.mesh.geometry.dispose();
+        viewer3D.mesh.material.dispose();
+        viewer3D.mesh = null;
+      }
+      if (viewer3D.grid) {
+        viewer3D.scene.remove(viewer3D.grid);
+        viewer3D.grid.geometry.dispose();
+        if (Array.isArray(viewer3D.grid.material)) viewer3D.grid.material.forEach(m => m.dispose());
+        else viewer3D.grid.material.dispose();
+        viewer3D.grid = null;
+      }
+
+      const geometry = new THREE.BufferGeometry();
+      geometry.setAttribute('position', new THREE.BufferAttribute(parsedMesh.previewPositions.slice(), 3));
+      // Center geometry and convert Z-up (CAD/STL) to Y-up (Three.js)
+      geometry.translate(-parsedMesh.centerX, -parsedMesh.centerY, -parsedMesh.centerZ);
+      geometry.rotateX(-Math.PI / 2);
+      geometry.computeVertexNormals();
+      geometry.computeBoundingBox();
+
+      const size = new THREE.Vector3();
+      geometry.boundingBox.getSize(size);
+      const maxDim = Math.max(size.x, size.y, size.z, 1);
+
+      const material = new THREE.MeshStandardMaterial({
+        color: 0x14b8a6,
+        metalness: 0.08,
+        roughness: 0.55,
+        side: THREE.DoubleSide
+      });
+      viewer3D.mesh = new THREE.Mesh(geometry, material);
+      viewer3D.scene.add(viewer3D.mesh);
+
+      // Add subtle floor grid aligned beneath the model
+      const gridSize = Math.max(maxDim * 2.2, 10);
+      viewer3D.grid = new THREE.GridHelper(gridSize, 12, 0x334155, 0x1e293b);
+      viewer3D.grid.position.y = -(size.y / 2);
+      viewer3D.scene.add(viewer3D.grid);
+
+      viewer3D.defaultRadius = maxDim * 2.1;
+      viewer3D.camera.near = Math.max(0.01, maxDim / 500);
+      viewer3D.camera.far = Math.max(1000, maxDim * 50);
+      viewer3D.camera.updateProjectionMatrix();
+      resetModel3DCamera();
+      resizeModel3DViewer();
+
+      if (viewer3D.rafId) cancelAnimationFrame(viewer3D.rafId);
+      const animateViewer = () => {
+        if (document.getElementById('model3d-modal-backdrop').classList.contains('hidden')) {
+          viewer3D.rafId = null;
+          return;
+        }
+        viewer3D.renderer.render(viewer3D.scene, viewer3D.camera);
+        viewer3D.rafId = requestAnimationFrame(animateViewer);
+      };
+      animateViewer();
     }
 
     // --- Initialization & Event Binding ---
